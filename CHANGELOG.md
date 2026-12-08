@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-08
+
+### Security & Reliability
+- Hardened HTTP, WebDAV XML, and Google Tasks JSON error redaction (`src/webdav/{mod,redact,xml}.rs`, `src/tasks/{mod,write}.rs`): redacts active OAuth2 tokens, passwords, and Basic credentials (including JSON/HTML/URL-escaped forms and truncated prefixes) plus generic `Authorization`/`Proxy-Authorization`/`Bearer`/`Basic` headers across all non-2xx HTTP errors and malformed XML/JSON parse errors, bounded to a single 240-char sanitized line.
+- Hardened WebDAV XML & href parsing (`src/webdav/{mod,xml}.rs`): enforced `MAX_XML_DEPTH = 64`, rejected `DOCTYPE`, eliminated O(N²) `<comp>` scanning, capped responses/resource types/components, and enforced `MAX_HREF_BYTES = 2048` on raw and percent-expanded URLs.
+- Hardened CalDAV & ICS parsing (`src/caldav/{mod,ics}.rs`, `src/webdav/content_line.rs`): streaming BOM-aware 512 KiB-capped line unfolding and RFC 5545 quote-aware `:`/`;` parsing, case-insensitive `TZID`/`VALUE`/`CN`/`mailto:` handling, RFC 4791/5545 event query window validation, cross-response `MAX_COLLECTED_CALDAV_ITEMS = 4096` caps, and full metadata sanitization/bounds.
+- Hardened CardDAV & vCard parsing (`src/carddav/{mod,query,budget,vcard}.rs`): fail-closed cross-origin/oversized href dropping, RFC 6352 `<card:filter/>` + `Depth: 0` multiget compliance, status-scoped fallback (propagating 401/403/429/5xx without fallback), cumulative 16 MiB / 64-request `CardDavBudget`, structured `N`/`ORG` unescaped-semicolon splitting, and capped/sanitized contact fields without O(N²) dedup.
+- Added bounded `nextPageToken` pagination (max 20 pages with cycle guard), `maxResults` clamping (`1..=100`), zero-limit short-circuiting, and metadata sanitization to Google Tasks (`src/tasks/mod.rs`).
+
 ## [0.2.5] - 2026-12-08
 
 ### Security & Reliability

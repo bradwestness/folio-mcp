@@ -3,12 +3,19 @@
 pub mod ics;
 pub mod write;
 
+use std::collections::HashSet;
+
 use chrono::{DateTime, Datelike, Duration, Utc};
 
-use crate::caldav::ics::{parse_vevents, parse_vtodos};
+use crate::caldav::ics::{parse_vevents_bounded, parse_vtodos_bounded};
 use crate::error::{FolioError, Result};
 use crate::model::{CalendarEvent, CalendarSummary, HttpEndpoint, TaskItem};
+use crate::sanitize::{sanitize_single_line, sanitize_text};
 use crate::webdav::{DavResponse, build_http_client, resolve_href, send_dav_xml};
+
+const MAX_CALENDARS: usize = 64;
+const MAX_CALENDAR_COMPONENTS: usize = 16;
+const MAX_COLLECTED_CALDAV_ITEMS: usize = 4_096;
 
 const PROPFIND_PRINCIPAL_XML: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
@@ -75,6 +82,11 @@ pub async fn list_events(
     limit: usize,
     max_body_chars: usize,
 ) -> Result<Vec<CalendarEvent>> {
+    let (start_dt, end_dt) = resolve_event_query_window(start, end, Utc::now())?;
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+
     let target_url = match calendar_id {
         Some(id) if !id.trim().is_empty() => resolve_href(&endpoint.base_url, id)?,
         _ => {
@@ -86,13 +98,6 @@ pub async fn list_events(
                 .ok_or_else(|| FolioError::Protocol("no calendars discovered on endpoint".into()))?
         }
     };
-
-    let now = Utc::now();
-    let start_dt = parse_query_datetime(start, now)?;
-    let default_end = start_dt
-        .checked_add_signed(Duration::days(7))
-        .ok_or_else(|| FolioError::InvalidArgument("event query start is out of range".into()))?;
-    let end_dt = parse_query_datetime(end, default_end)?;
 
     let start_ical = start_dt.format("%Y%m%dT%H%M%SZ");
     let end_ical = end_dt.format("%Y%m%dT%H%M%SZ");
@@ -117,15 +122,13 @@ pub async fn list_events(
     let responses =
         send_dav_xml(&client, endpoint, &target_url, "REPORT", "1", &report_xml).await?;
 
-    let mut events = Vec::new();
-    for resp in responses {
-        if let Some(ics_body) = resp.calendar_data {
-            events.extend(parse_vevents(&ics_body, &target_url, max_body_chars));
-        }
-    }
-    events.sort_by(|a, b| a.start.cmp(&b.start));
-    events.truncate(limit);
-    Ok(events)
+    Ok(collect_vevents(
+        responses,
+        &target_url,
+        limit,
+        max_body_chars,
+        MAX_COLLECTED_CALDAV_ITEMS,
+    ))
 }
 
 /// Lists `VTODO` tasks from a CalDAV collection.
@@ -137,6 +140,9 @@ pub async fn list_vtodo_tasks(
     max_body_chars: usize,
 ) -> Result<Vec<TaskItem>> {
     let target_url = resolve_href(&endpoint.base_url, calendar_id)?;
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
     let report_xml = r#"<?xml version="1.0" encoding="utf-8"?>
 <c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
   <d:prop>
@@ -153,10 +159,62 @@ pub async fn list_vtodo_tasks(
     let client = build_http_client()?;
     let responses = send_dav_xml(&client, endpoint, &target_url, "REPORT", "1", report_xml).await?;
 
-    let mut tasks = Vec::new();
+    Ok(collect_vtodos(
+        responses,
+        &target_url,
+        include_completed,
+        limit,
+        max_body_chars,
+        MAX_COLLECTED_CALDAV_ITEMS,
+    ))
+}
+
+fn collect_vevents(
+    responses: Vec<DavResponse>,
+    calendar_id: &str,
+    limit: usize,
+    max_body_chars: usize,
+    max_collected: usize,
+) -> Vec<CalendarEvent> {
+    let mut events = Vec::new();
     for resp in responses {
+        let remaining = max_collected.saturating_sub(events.len());
+        if remaining == 0 {
+            break;
+        }
         if let Some(ics_body) = resp.calendar_data {
-            for task in parse_vtodos(&ics_body, &target_url, max_body_chars) {
+            events.extend(parse_vevents_bounded(
+                &ics_body,
+                calendar_id,
+                max_body_chars,
+                remaining,
+            ));
+        }
+    }
+    events.sort_by(|a, b| a.start.cmp(&b.start));
+    events.truncate(limit);
+    events
+}
+
+fn collect_vtodos(
+    responses: Vec<DavResponse>,
+    list_id: &str,
+    include_completed: bool,
+    limit: usize,
+    max_body_chars: usize,
+    max_collected: usize,
+) -> Vec<TaskItem> {
+    let mut tasks = Vec::new();
+    let mut parsed_total = 0usize;
+    for resp in responses {
+        let remaining = max_collected.saturating_sub(parsed_total);
+        if remaining == 0 {
+            break;
+        }
+        if let Some(ics_body) = resp.calendar_data {
+            let batch = parse_vtodos_bounded(&ics_body, list_id, max_body_chars, remaining);
+            parsed_total = parsed_total.saturating_add(batch.len());
+            for task in batch {
                 let is_done = task
                     .status
                     .as_deref()
@@ -170,7 +228,7 @@ pub async fn list_vtodo_tasks(
     }
     tasks.sort_by(|a, b| a.due.cmp(&b.due));
     tasks.truncate(limit);
-    Ok(tasks)
+    tasks
 }
 
 async fn discover_calendar_home(
@@ -206,26 +264,70 @@ async fn discover_calendar_home(
 
 fn extract_calendars(base_url: &str, responses: &[DavResponse]) -> Vec<CalendarSummary> {
     let mut out = Vec::new();
+    let mut seen_ids = HashSet::new();
     for r in responses {
+        if out.len() >= MAX_CALENDARS {
+            break;
+        }
         if !r.resource_types.iter().any(|t| t == "calendar") {
             continue;
         }
         let Ok(id) = resolve_href(base_url, &r.href) else {
             continue;
         };
+        if !seen_ids.insert(id.clone()) {
+            continue;
+        }
         let name = r
             .display_name
-            .clone()
+            .as_deref()
+            .map(|n| sanitize_single_line(n, 256))
             .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| id.clone());
+            .unwrap_or_else(|| sanitize_single_line(&id, 256));
+        let description = r
+            .description
+            .as_deref()
+            .map(|d| sanitize_text(d, 2048))
+            .filter(|d| !d.is_empty());
+        let components: Vec<String> = r
+            .supported_components
+            .iter()
+            .map(|c| sanitize_single_line(c, 64))
+            .filter(|c| !c.is_empty())
+            .take(MAX_CALENDAR_COMPONENTS)
+            .collect();
         out.push(CalendarSummary {
             id,
             name,
-            description: r.description.clone(),
-            components: r.supported_components.clone(),
+            description,
+            components,
         });
     }
     out
+}
+
+fn resolve_event_query_window(
+    start: Option<&str>,
+    end: Option<&str>,
+    now: DateTime<Utc>,
+) -> Result<(DateTime<Utc>, DateTime<Utc>)> {
+    let start_dt = parse_query_datetime(start, now)?;
+    let default_end = start_dt
+        .checked_add_signed(Duration::days(7))
+        .ok_or_else(|| FolioError::InvalidArgument("event query start is out of range".into()))?;
+    let end_dt = parse_query_datetime(end, default_end)?;
+
+    if !(1..=9999).contains(&end_dt.year()) {
+        return Err(FolioError::InvalidArgument(
+            "event query end year is out of RFC 5545 range (0001..=9999)".into(),
+        ));
+    }
+    if end_dt <= start_dt {
+        return Err(FolioError::InvalidArgument(
+            "event query end must be strictly after start".into(),
+        ));
+    }
+    Ok((start_dt, end_dt))
 }
 
 /// Parses an ISO-8601 RFC 3339 timestamp or `YYYY-MM-DD` date into UTC.
@@ -255,4 +357,119 @@ pub fn parse_query_datetime(raw: Option<&str>, default: DateTime<Utc>) -> Result
     Err(FolioError::InvalidArgument(format!(
         "invalid date/time '{s}' (expected RFC 3339 like 2026-12-08T00:00:00Z or YYYY-MM-DD)"
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn event_query_window_rejects_non_increasing_and_five_digit_years() {
+        let now = DateTime::parse_from_rfc3339("2026-12-08T00:00:00Z")
+            .expect("now")
+            .with_timezone(&Utc);
+        // Same start and end violates RFC 4791 §9.9.
+        assert!(resolve_event_query_window(Some("2026-12-08"), Some("2026-12-08"), now).is_err());
+        // Inverted range violates RFC 4791 §9.9.
+        assert!(resolve_event_query_window(Some("2026-12-10"), Some("2026-12-08"), now).is_err());
+        // Default +7 days rolling past year 9999 must be rejected.
+        assert!(resolve_event_query_window(Some("9999-12-28"), None, now).is_err());
+        // Valid range passes.
+        let (s, e) =
+            resolve_event_query_window(Some("2026-12-08"), Some("2026-12-09"), now).expect("valid");
+        assert!(e > s);
+    }
+
+    #[test]
+    fn extract_calendars_sanitizes_and_bounds_metadata_and_count() {
+        let mut responses = vec![DavResponse {
+            href: "/dav/cal-1/".into(),
+            display_name: Some("Team\u{E0049}\u{202E}\nCal".into()),
+            description: Some("Notes\u{200B} here".into()),
+            resource_types: vec!["collection".into(), "calendar".into()],
+            supported_components: (0..30).map(|i| format!("VEVENT\u{202E}{i}")).collect(),
+            ..DavResponse::default()
+        }];
+        for i in 0..80 {
+            responses.push(DavResponse {
+                href: format!("/dav/extra-{i}/"),
+                display_name: Some("\u{200B}\u{E0049}".into()),
+                resource_types: vec!["calendar".into()],
+                ..DavResponse::default()
+            });
+        }
+
+        let calendars = extract_calendars("https://dav.example.com/dav/", &responses);
+        assert_eq!(calendars.len(), MAX_CALENDARS);
+        assert_eq!(calendars[0].name, "Team Cal");
+        assert_eq!(calendars[0].description.as_deref(), Some("Notes here"));
+        assert_eq!(calendars[0].components.len(), MAX_CALENDAR_COMPONENTS);
+        assert!(
+            calendars[0]
+                .components
+                .iter()
+                .all(|c| !c.contains('\u{202E}'))
+        );
+        // Empty after sanitization falls back to calendar ID URL.
+        assert_eq!(calendars[1].name, "https://dav.example.com/dav/extra-0/");
+
+        // Long calendar URL fallback for missing displayname must still respect the 256-char cap.
+        let long_href = format!("/dav/{}/", "c".repeat(400));
+        let long_cals = extract_calendars(
+            "https://dav.example.com/dav/",
+            &[DavResponse {
+                href: long_href,
+                display_name: None,
+                resource_types: vec!["calendar".into()],
+                ..DavResponse::default()
+            }],
+        );
+        assert_eq!(long_cals.len(), 1);
+        assert!(
+            long_cals[0]
+                .name
+                .ends_with("[... truncated at 256 characters ...]")
+        );
+    }
+
+    #[test]
+    fn collect_vevents_and_vtodos_cap_accumulation_across_responses() {
+        let vevent_block = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:e1\nEND:VEVENT\n\
+                            BEGIN:VEVENT\nUID:e2\nEND:VEVENT\nBEGIN:VEVENT\nUID:e3\nEND:VEVENT\nEND:VCALENDAR\n";
+        let vtodo_block = "BEGIN:VCALENDAR\nBEGIN:VTODO\nUID:t1\nEND:VTODO\n\
+                           BEGIN:VTODO\nUID:t2\nEND:VTODO\nBEGIN:VTODO\nUID:t3\nEND:VTODO\nEND:VCALENDAR\n";
+
+        let ev_responses = vec![
+            DavResponse {
+                calendar_data: Some(vevent_block.into()),
+                ..DavResponse::default()
+            },
+            DavResponse {
+                calendar_data: Some(vevent_block.into()),
+                ..DavResponse::default()
+            },
+        ];
+        let events = collect_vevents(ev_responses, "https://dav.example.com/cal/", 100, 256, 4);
+        assert_eq!(events.len(), 4);
+
+        let todo_responses = vec![
+            DavResponse {
+                calendar_data: Some(vtodo_block.into()),
+                ..DavResponse::default()
+            },
+            DavResponse {
+                calendar_data: Some(vtodo_block.into()),
+                ..DavResponse::default()
+            },
+        ];
+        let todos = collect_vtodos(
+            todo_responses,
+            "https://dav.example.com/cal/",
+            true,
+            100,
+            256,
+            4,
+        );
+        assert_eq!(todos.len(), 4);
+    }
 }
