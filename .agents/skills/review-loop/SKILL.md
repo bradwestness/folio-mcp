@@ -41,6 +41,10 @@ First read the `run-workflow` skill if you have not already, then invoke `run_wo
   - `max_rounds` (optional, `int`, default `4`, range `1..8`): Hard cap on rounds.
   - `gates` (optional, `list[string]`): Custom verification commands to run after each fix round (defaults to the `folio-mcp` gates in `AGENTS.md`).
   - `dry_run` (optional, `bool`, default `false`): Run 1 review round only and print findings without editing files.
+  - `reviewer_timeout_secs` (optional, `int`, default `300`, range `30..1800`): Per-reviewer timeout.
+  - `fixer_timeout_secs` (optional, `int`, default `900`, range `60..3600`): Fixer phase timeout.
+  - `reviewer_retries` (optional, `int`, default `1`, range `0..2`): Retries per reviewer on timeout/error.
+  - `reviewer_model` (optional, `"inherit" | "flash_lite" | "flash" | "pro"`, default `"inherit"`): Reviewer model override.
 
 ## After the Workflow Finishes
 
