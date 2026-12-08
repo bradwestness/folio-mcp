@@ -1,26 +1,31 @@
-//! Pure MIME parsing, XOAUTH2 formatting, and IMAP search query construction.
+//! Pure MIME parsing, XOAUTH2 formatting, and IMAP search query re-exports.
 
-use mail_parser::{AddressList, MessageParser};
+use mail_parser::{AddressList, Message, MessageParser, PartKind};
 
+pub use crate::mail::search::{
+    ImapSearchCommand, MailSearchQuery, build_imap_search_command, build_imap_search_criteria,
+    imap_quote, iso_date_to_imap_date,
+};
 use crate::model::{AttachmentMeta, MessageDetail, MessageSummary};
-use crate::sanitize::{html_to_plain_text, sanitize_text};
+use crate::sanitize::{html_to_plain_text, sanitize_single_line, sanitize_text};
 
-/// Query parameters for searching an IMAP mailbox.
-#[derive(Debug, Clone, Default)]
-pub struct MailSearchQuery {
-    /// Mailbox name (defaults to `INBOX`).
-    pub mailbox: Option<String>,
-    /// Free-text or Gmail `X-GM-RAW` query string.
-    pub query: Option<String>,
-    /// Optional sender filter.
-    pub from: Option<String>,
-    /// Optional subject filter.
-    pub subject: Option<String>,
-    /// Optional `YYYY-MM-DD` start date filter.
-    pub since: Option<String>,
-    /// If true, restrict to unread (`UNSEEN`) messages.
-    pub unread_only: bool,
-}
+/// Hard ceiling on raw RFC 5322 input bytes accepted by MIME parsing (2 MiB).
+pub const MAX_MIME_INPUT_BYTES: usize = 2 * 1024 * 1024;
+const MAX_MIME_DEPTH: usize = 16;
+const MAX_MIME_PARTS: usize = 256;
+const MAX_MIME_ENCODED_NESTING: usize = 0;
+
+const MAX_RECIPIENTS: usize = 64;
+const MAX_ATTACHMENTS: usize = 64;
+const MAX_FLAGS: usize = 64;
+const MAX_LABELS: usize = 64;
+
+pub(crate) const MAX_HEADER_FIELD_CHARS: usize = 512;
+const MAX_ADDRESS_CHARS: usize = 256;
+const MAX_FILENAME_CHARS: usize = 256;
+const MAX_CONTENT_TYPE_CHARS: usize = 128;
+const MAX_FLAG_LABEL_CHARS: usize = 128;
+const MAX_THREAD_ID_CHARS: usize = 128;
 
 /// Formats the SASL `XOAUTH2` initial client response string (before base64 encoding).
 #[must_use]
@@ -28,93 +33,14 @@ pub fn format_xoauth2_payload(username: &str, access_token: &str) -> String {
     format!("user={username}\x01auth=Bearer {access_token}\x01\x01")
 }
 
-/// Builds an IMAP `SEARCH` criteria string, using Gmail's `X-GM-RAW` when supported.
-#[must_use]
-pub fn build_imap_search_criteria(params: &MailSearchQuery, supports_gmail_ext: bool) -> String {
-    if supports_gmail_ext {
-        let mut raw_parts = Vec::new();
-        if let Some(q) = params
-            .query
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            raw_parts.push(q.to_string());
-        }
-        if let Some(from) = params
-            .from
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            raw_parts.push(format!("from:{from}"));
-        }
-        if let Some(subj) = params
-            .subject
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            raw_parts.push(format!("subject:({subj})"));
-        }
-        if let Some(since) = params
-            .since
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            raw_parts.push(format!("after:{}", since.replace('-', "/")));
-        }
-        if params.unread_only {
-            raw_parts.push("is:unread".to_string());
-        }
-        if raw_parts.is_empty() {
-            return "ALL".to_string();
-        }
-        let joined = raw_parts.join(" ");
-        return format!("X-GM-RAW {}", imap_quote(&joined));
-    }
-
-    let mut terms = Vec::new();
-    if params.unread_only {
-        terms.push("UNSEEN".to_string());
-    }
-    if let Some(from) = params
-        .from
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        terms.push(format!("FROM {}", imap_quote(from)));
-    }
-    if let Some(subj) = params
-        .subject
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        terms.push(format!("SUBJECT {}", imap_quote(subj)));
-    }
-    if let Some(since) = params.since.as_deref().and_then(iso_date_to_imap_date) {
-        terms.push(format!("SINCE {since}"));
-    }
-    if let Some(q) = params
-        .query
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        terms.push(format!("TEXT {}", imap_quote(q)));
-    }
-
-    if terms.is_empty() {
-        "ALL".to_string()
-    } else {
-        terms.join(" ")
-    }
+fn bounded_mime_parser() -> MessageParser {
+    MessageParser::new()
+        .max_depth(MAX_MIME_DEPTH)
+        .max_parts(MAX_MIME_PARTS)
+        .max_encoded_nesting(MAX_MIME_ENCODED_NESTING)
 }
 
-/// Parses an RFC 5322 message (headers-only or full body) into a [`MessageSummary`].
+/// Parses an RFC 5322 message (headers-only or full body) into a sanitized [`MessageSummary`].
 #[must_use]
 pub fn parse_message_summary(
     mailbox: &str,
@@ -125,54 +51,28 @@ pub fn parse_message_summary(
     labels: Vec<String>,
     include_snippet: bool,
 ) -> MessageSummary {
-    let parsed = MessageParser::default().parse(raw);
-    let Some(msg) = parsed else {
-        return MessageSummary {
-            mailbox: mailbox.to_string(),
-            uid,
-            message_id: None,
-            thread_id,
-            subject: "(unparseable message)".to_string(),
-            from: String::new(),
-            to: Vec::new(),
-            date: None,
-            flags,
-            labels,
-            snippet: None,
-        };
-    };
-
-    let subject = msg.subject().unwrap_or("(no subject)").trim().to_string();
-    let from = msg
-        .from()
-        .map_or_default(|a| format_address_list(&a))
-        .join(", ");
-    let to = msg.to().map_or_default(|a| format_address_list(&a));
-    let date = msg.date().map(|d| d.to_rfc3339());
-    let message_id = msg.message_id().map(|id| format!("<{id}>"));
-    let snippet = if include_snippet {
-        let body = extract_body_text(&msg, 240);
-        if body.is_empty() { None } else { Some(body) }
+    let bounded = &raw[..raw.len().min(MAX_MIME_INPUT_BYTES)];
+    let parser = bounded_mime_parser();
+    let parsed = if include_snippet {
+        parser.parse(bounded)
     } else {
-        None
+        parser.parse_headers(bounded)
     };
-
-    MessageSummary {
-        mailbox: mailbox.to_string(),
+    let Some(msg) = parsed else {
+        return unparseable_summary(mailbox, uid, flags, thread_id, labels);
+    };
+    build_summary_from_message(
+        mailbox,
         uid,
-        message_id,
-        thread_id,
-        subject: sanitize_text(&subject, 512),
-        from: sanitize_text(&from, 512),
-        to,
-        date,
+        &msg,
         flags,
+        thread_id,
         labels,
-        snippet,
-    }
+        include_snippet,
+    )
 }
 
-/// Parses a full RFC 5322 message into a sanitized [`MessageDetail`].
+/// Parses a full RFC 5322 message in a single pass into a sanitized [`MessageDetail`].
 #[must_use]
 pub fn parse_message_detail(
     mailbox: &str,
@@ -183,10 +83,10 @@ pub fn parse_message_detail(
     labels: Vec<String>,
     max_body_chars: usize,
 ) -> MessageDetail {
-    let summary = parse_message_summary(mailbox, uid, raw, flags, thread_id, labels, false);
-    let Some(msg) = MessageParser::default().parse(raw) else {
+    let bounded = &raw[..raw.len().min(MAX_MIME_INPUT_BYTES)];
+    let Some(msg) = bounded_mime_parser().parse(bounded) else {
         return MessageDetail {
-            summary,
+            summary: unparseable_summary(mailbox, uid, flags, thread_id, labels),
             cc: Vec::new(),
             in_reply_to: None,
             body_text: "(unable to parse RFC 5322 message body)".to_string(),
@@ -194,24 +94,36 @@ pub fn parse_message_detail(
         };
     };
 
+    let summary = build_summary_from_message(mailbox, uid, &msg, flags, thread_id, labels, false);
     let cc = msg.cc().map_or_default(|a| format_address_list(&a));
     let in_reply_to = msg
         .in_reply_to()
         .and_then(|list| list.iter().next())
-        .map(|s| format!("<{s}>"));
+        .and_then(format_message_id);
     let body_text = extract_body_text(&msg, max_body_chars);
     let attachments = msg
         .attachments()
+        .take(MAX_ATTACHMENTS)
         .map(|part| {
-            let content_type = part.content_type().map_or_else(
+            let raw_ct = part.content_type().map_or_else(
                 || "application/octet-stream".to_string(),
                 |ct| match ct.subtype() {
                     Some(sub) => format!("{}/{sub}", ct.ctype()),
                     None => ct.ctype().to_string(),
                 },
             );
+            let cleaned_ct = sanitize_single_line(&raw_ct, MAX_CONTENT_TYPE_CHARS);
+            let content_type = if cleaned_ct.is_empty() {
+                "application/octet-stream".to_string()
+            } else {
+                cleaned_ct
+            };
+            let filename = part
+                .attachment_name()
+                .map(|name| sanitize_single_line(name, MAX_FILENAME_CHARS))
+                .filter(|name| !name.is_empty());
             AttachmentMeta {
-                filename: part.attachment_name().map(ToString::to_string),
+                filename,
                 content_type,
                 size_bytes: part.raw().len(),
             }
@@ -227,11 +139,93 @@ pub fn parse_message_detail(
     }
 }
 
-fn extract_body_text(msg: &mail_parser::Message<'_>, max_chars: usize) -> String {
-    if let Some(plain) = msg.body_text(0) {
-        return sanitize_text(&plain, max_chars);
+fn unparseable_summary(
+    mailbox: &str,
+    uid: u32,
+    flags: Vec<String>,
+    thread_id: Option<String>,
+    labels: Vec<String>,
+) -> MessageSummary {
+    MessageSummary {
+        mailbox: sanitize_single_line(mailbox, MAX_HEADER_FIELD_CHARS),
+        uid,
+        message_id: None,
+        thread_id: sanitize_optional_thread_id(thread_id),
+        subject: "(unparseable message)".to_string(),
+        from: String::new(),
+        to: Vec::new(),
+        date: None,
+        flags: sanitize_metadata_list(flags, MAX_FLAGS, MAX_FLAG_LABEL_CHARS),
+        labels: sanitize_metadata_list(labels, MAX_LABELS, MAX_FLAG_LABEL_CHARS),
+        snippet: None,
     }
-    if let Some(html) = msg.body_html(0) {
+}
+
+fn build_summary_from_message(
+    mailbox: &str,
+    uid: u32,
+    msg: &Message<'_>,
+    flags: Vec<String>,
+    thread_id: Option<String>,
+    labels: Vec<String>,
+    include_snippet: bool,
+) -> MessageSummary {
+    let raw_subject = msg.subject().unwrap_or("(no subject)").trim();
+    let subject = {
+        let cleaned = sanitize_single_line(raw_subject, MAX_HEADER_FIELD_CHARS);
+        if cleaned.is_empty() {
+            "(no subject)".to_string()
+        } else {
+            cleaned
+        }
+    };
+    let from_raw = msg
+        .from()
+        .map_or_default(|a| format_address_list(&a))
+        .join(", ");
+    let to = msg.to().map_or_default(|a| format_address_list(&a));
+    let date = msg.date().map(|d| d.to_rfc3339());
+    let message_id = msg.message_id().and_then(format_message_id);
+    let snippet = if include_snippet {
+        let body = extract_body_text(msg, 240);
+        if body.is_empty() { None } else { Some(body) }
+    } else {
+        None
+    };
+
+    MessageSummary {
+        mailbox: sanitize_single_line(mailbox, MAX_HEADER_FIELD_CHARS),
+        uid,
+        message_id,
+        thread_id: sanitize_optional_thread_id(thread_id),
+        subject,
+        from: sanitize_single_line(&from_raw, MAX_HEADER_FIELD_CHARS),
+        to,
+        date,
+        flags: sanitize_metadata_list(flags, MAX_FLAGS, MAX_FLAG_LABEL_CHARS),
+        labels: sanitize_metadata_list(labels, MAX_LABELS, MAX_FLAG_LABEL_CHARS),
+        snippet,
+    }
+}
+
+fn extract_body_text(msg: &Message<'_>, max_chars: usize) -> String {
+    let decode_budget = max_chars.saturating_mul(4).saturating_add(4096);
+    if let Some(plain_part) = msg
+        .text_body()
+        .find(|part| matches!(part.kind(), PartKind::Text))
+        && let Some(plain) = plain_part.text_prefix(decode_budget)
+    {
+        let sanitized = sanitize_text(&plain, max_chars);
+        if !sanitized.is_empty() {
+            return sanitized;
+        }
+    }
+    if let Some(html_part) = msg
+        .html_body()
+        .chain(msg.text_body())
+        .find(|part| matches!(part.kind(), PartKind::Html))
+        && let Some(html) = html_part.text()
+    {
         let converted = html_to_plain_text(&html);
         return sanitize_text(&converted, max_chars);
     }
@@ -240,6 +234,7 @@ fn extract_body_text(msg: &mail_parser::Message<'_>, max_chars: usize) -> String
 
 fn format_address_list(addr: &AddressList<'_>) -> Vec<String> {
     addr.mailboxes()
+        .take(MAX_RECIPIENTS.saturating_mul(2))
         .filter_map(|entry| match (entry.name(), entry.address()) {
             (Some(name), Some(email)) if !name.trim().is_empty() => {
                 Some(format!("{} <{email}>", name.trim()))
@@ -248,122 +243,37 @@ fn format_address_list(addr: &AddressList<'_>) -> Vec<String> {
             (Some(name), None) => Some(name.trim().to_string()),
             (None, None) => None,
         })
+        .map(|formatted| sanitize_single_line(&formatted, MAX_ADDRESS_CHARS))
+        .filter(|s| !s.is_empty())
+        .take(MAX_RECIPIENTS)
         .collect()
 }
 
-/// Quotes a string as an IMAP quoted string, stripping CR/LF to prevent command injection.
-#[must_use]
-pub fn imap_quote(input: &str) -> String {
-    let mut out = String::with_capacity(input.len() + 2);
-    out.push('"');
-    for ch in input.chars() {
-        match ch {
-            '\r' | '\n' => out.push(' '),
-            '\\' | '"' => {
-                out.push('\\');
-                out.push(ch);
-            }
-            c if c.is_control() => {}
-            c => out.push(c),
-        }
+fn format_message_id(raw_id: &str) -> Option<String> {
+    let cleaned = sanitize_single_line(raw_id, MAX_HEADER_FIELD_CHARS.saturating_sub(2));
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(format!("<{cleaned}>"))
     }
-    out.push('"');
-    out
 }
 
-/// Converts `YYYY-MM-DD` to IMAP date syntax (`DD-Mon-YYYY`).
-#[must_use]
-pub fn iso_date_to_imap_date(iso: &str) -> Option<String> {
-    let parts: Vec<&str> = iso.trim().split('-').collect();
-    if parts.len() != 3 {
-        return None;
-    }
-    let year: u16 = parts[0].parse().ok()?;
-    let month: u8 = parts[1].parse().ok()?;
-    let day: u8 = parts[2].parse().ok()?;
-    let month_name = match month {
-        1 => "Jan",
-        2 => "Feb",
-        3 => "Mar",
-        4 => "Apr",
-        5 => "May",
-        6 => "Jun",
-        7 => "Jul",
-        8 => "Aug",
-        9 => "Sep",
-        10 => "Oct",
-        11 => "Nov",
-        12 => "Dec",
-        _ => return None,
-    };
-    if !(1..=31).contains(&day) {
-        return None;
-    }
-    Some(format!("{day:02}-{month_name}-{year:04}"))
+fn sanitize_optional_thread_id(thread_id: Option<String>) -> Option<String> {
+    thread_id
+        .map(|id| sanitize_single_line(&id, MAX_THREAD_ID_CHARS))
+        .filter(|id| !id.is_empty())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn builds_gmail_and_standard_imap_queries() {
-        let q = MailSearchQuery {
-            mailbox: None,
-            query: Some("invoice".into()),
-            from: Some("billing@example.com".into()),
-            subject: None,
-            since: Some("2026-03-05".into()),
-            unread_only: true,
-        };
-        let gmail = build_imap_search_criteria(&q, true);
-        assert_eq!(
-            gmail,
-            r#"X-GM-RAW "invoice from:billing@example.com after:2026/03/05 is:unread""#
-        );
-
-        let std_imap = build_imap_search_criteria(&q, false);
-        assert_eq!(
-            std_imap,
-            r#"UNSEEN FROM "billing@example.com" SINCE 05-Mar-2026 TEXT "invoice""#
-        );
-    }
-
-    #[test]
-    fn imap_quote_strips_crlf_injection() {
-        assert_eq!(
-            imap_quote("hello\r\nLOGOUT\n\"world\""),
-            r#""hello  LOGOUT \"world\"""#
-        );
-    }
-
-    #[test]
-    fn parses_rfc5322_message_detail_and_attachments() {
-        let raw = b"From: Alice <alice@example.com>\r\n\
-To: Bob <bob@example.com>\r\n\
-Subject: Weekly Report\r\n\
-Date: Mon, 07 Dec 2026 10:00:00 -0600\r\n\
-Message-ID: <abc123@example.com>\r\n\
-Content-Type: text/plain; charset=utf-8\r\n\
-\r\n\
-Hi Bob,\r\nEverything looks green.\r\n";
-
-        let detail = parse_message_detail(
-            "INBOX",
-            42,
-            raw,
-            vec!["\\Seen".into()],
-            Some("998877".into()),
-            vec!["\\Inbox".into()],
-            4096,
-        );
-        assert_eq!(detail.summary.uid, 42);
-        assert_eq!(detail.summary.subject, "Weekly Report");
-        assert_eq!(detail.summary.from, "Alice <alice@example.com>");
-        assert_eq!(
-            detail.summary.message_id.as_deref(),
-            Some("<abc123@example.com>")
-        );
-        assert!(detail.body_text.contains("Everything looks green."));
-    }
+pub(crate) fn sanitize_metadata_list(
+    items: Vec<String>,
+    max_items: usize,
+    max_chars: usize,
+) -> Vec<String> {
+    items
+        .into_iter()
+        .take(max_items.saturating_mul(2))
+        .map(|item| sanitize_single_line(&item, max_chars))
+        .filter(|s| !s.is_empty())
+        .take(max_items)
+        .collect()
 }

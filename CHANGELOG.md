@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-08
+
+### Security & Reliability
+- Hardened IMAP token-blindness: compiled out `async-imap` `log::trace!` wire dumps (`log` `max_level_debug`), disabled `tracing-subscriber`'s `tracing-log` bridge, added `async_imap=off` `EnvFilter` defense-in-depth, and bounded/sanitized all `async-imap` parse/status error buffers before MCP output.
+- Hardened IMAP protocol framing and read-only correctness (`src/mail/{protocol,fetch,search,mutf7}.rs`):
+  - Enforced matching tagged `OK` verification (failing closed on `NO`/`BAD`/premature EOF), merged split `FETCH` frames per UID, rejected UID-less frames, and populated Gmail `X-GM-THRID` into `thread_id`.
+  - Added RFC 3501 Modified UTF-7 mailbox codec, RFC 6855 `ENABLE UTF8=ACCEPT` negotiation, RFC 3501 `CHARSET UTF-8` synchronizing literals / `LITERAL+`/`LITERAL-` non-ASCII search support, strict `YYYY-MM-DD` date validation, and safe Gmail operand quoting.
+- Hardened IMAP wire transport (`src/mail/{transport,stream,frame_guard,frame_data,frame_utf8}.rs`):
+  - Enforced per-operation byte budgets (4–64 MiB), single overall `timeout_at` deadlines, bounded search header fetches (`<0.65536>`), and `HARD_MAX_RESULTS` clamping.
+  - Added O(1)-memory `ImapFrameGuard` defending against forged oversized IMAP literals (including inside `[BADCHARSET]`), `imap-proto` `Outcome::parse` UTF-8 boundary panics, `INTERNALDATE NIL` unwrap panics, `* METADATA` non-UTF-8 panics, and deeply nested `BODYSTRUCTURE` parenthesis stack overflows.
+- Hardened MIME parsing (`src/mail/mime.rs`, `tests/mail_mime.rs`): single-pass bounded `MessageParser` limits (2 MiB raw cap, depth 16, 256 parts), HTML-only routing through `html_to_plain_text` skipping leading inline media parts, and single-line sanitization + bounds across all headers, recipients, attachments, flags, labels, and IMAP `LIST` metadata.
+
 ## [0.2.4] - 2026-12-08
 
 ### Security & Reliability
