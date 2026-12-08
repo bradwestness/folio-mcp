@@ -163,7 +163,10 @@ impl AccountManager {
             .ok_or_else(|| FolioError::AccountNotFound(account_id.to_string()))
     }
 
-    #[cfg_attr(not(target_os = "linux"), allow(clippy::unused_async))]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(clippy::unused_async, clippy::unused_async_trait_impl)
+    )]
     async fn discover_all(&self) -> Vec<DiscoveredAccount> {
         let mut results = Vec::new();
 
