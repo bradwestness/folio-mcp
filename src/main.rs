@@ -171,22 +171,19 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
+/// Maximum accepted secret length read from stdin for `folio-mcp secret set`.
+const MAX_SECRET_BYTES: usize = 4096;
+
 fn handle_secret_action(action: SecretAction) -> Result<()> {
     match action {
         SecretAction::Set {
             account_id,
             service,
         } => {
+            validate_account_id(&account_id)?;
             validate_service(&service)?;
             eprintln!("Enter secret for account '{account_id}' ({service}) via stdin, then EOF:");
-            let mut raw = String::new();
-            io::stdin()
-                .read_to_string(&mut raw)
-                .context("failed to read secret from stdin")?;
-            let secret = SecretString::new(raw.trim_end_matches(&['\r', '\n'][..]));
-            if secret.is_empty() {
-                bail!("refusing to store empty secret");
-            }
+            let secret = read_secret_from_reader(io::stdin())?;
             keyring_store::set_secret(&account_id, &service, &secret)?;
             eprintln!("Stored secret for '{account_id}' ({service}) in OS keyring.");
         }
@@ -194,6 +191,7 @@ fn handle_secret_action(action: SecretAction) -> Result<()> {
             account_id,
             service,
         } => {
+            validate_account_id(&account_id)?;
             validate_service(&service)?;
             keyring_store::delete_secret(&account_id, &service)?;
             eprintln!("Deleted secret for '{account_id}' ({service}) from OS keyring.");
@@ -202,10 +200,79 @@ fn handle_secret_action(action: SecretAction) -> Result<()> {
     Ok(())
 }
 
+fn validate_account_id(account_id: &str) -> Result<()> {
+    if account_id.is_empty()
+        || account_id != account_id.trim()
+        || account_id.len() > 256
+        || account_id.chars().any(char::is_control)
+    {
+        bail!(
+            "invalid account_id: must be non-empty, <= 256 bytes, and contain no leading/trailing whitespace or control characters"
+        );
+    }
+    Ok(())
+}
+
+fn read_secret_from_reader<R: Read>(reader: R) -> Result<SecretString> {
+    let mut buf = Vec::new();
+    reader
+        .take((MAX_SECRET_BYTES + 1) as u64)
+        .read_to_end(&mut buf)
+        .context("failed to read secret from stdin")?;
+    if buf.len() > MAX_SECRET_BYTES {
+        bail!("secret exceeds maximum allowed size of {MAX_SECRET_BYTES} bytes");
+    }
+    let raw = String::from_utf8(buf).context("secret must be valid UTF-8")?;
+    let trimmed = raw.trim_end_matches(&['\r', '\n'][..]);
+    if trimmed.is_empty() {
+        bail!("refusing to store empty secret");
+    }
+    if trimmed.chars().any(|c| matches!(c, '\0' | '\r' | '\n')) {
+        bail!("refusing to store secret containing NUL or embedded newline characters");
+    }
+    Ok(SecretString::new(trimmed))
+}
+
 fn validate_service(service: &str) -> Result<()> {
     if matches!(service, "imap" | "smtp" | "caldav" | "carddav") {
         Ok(())
     } else {
         bail!("invalid --service '{service}' (expected one of: imap, smtp, caldav, carddav)")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_account_id_rejects_empty_whitespace_and_control_chars() {
+        assert!(validate_account_id("fastmail").is_ok());
+        assert!(validate_account_id("work_2026").is_ok());
+        assert!(validate_account_id("").is_err());
+        assert!(validate_account_id("   ").is_err());
+        assert!(validate_account_id(" fastmail").is_err());
+        assert!(validate_account_id("fastmail ").is_err());
+        assert!(validate_account_id("fast\nmail").is_err());
+        assert!(validate_account_id("fast\0mail").is_err());
+    }
+
+    #[test]
+    fn read_secret_enforces_size_cap_and_rejects_control_chars() {
+        let ok = read_secret_from_reader(&b"my-app-password\r\n"[..]).expect("valid secret");
+        assert_eq!(ok.expose(), "my-app-password");
+
+        let exact = vec![b'a'; MAX_SECRET_BYTES];
+        assert!(read_secret_from_reader(&exact[..]).is_ok());
+
+        let too_large = vec![b'a'; MAX_SECRET_BYTES + 1];
+        assert!(read_secret_from_reader(&too_large[..]).is_err());
+
+        assert!(read_secret_from_reader(&b""[..]).is_err());
+        assert!(read_secret_from_reader(&b"\r\n"[..]).is_err());
+        assert!(read_secret_from_reader(&b"line1\nline2\n"[..]).is_err());
+        assert!(read_secret_from_reader(&b"line1\rline2"[..]).is_err());
+        assert!(read_secret_from_reader(&b"pass\0word"[..]).is_err());
+        assert!(read_secret_from_reader(&[0xff, 0xfe][..]).is_err());
     }
 }
