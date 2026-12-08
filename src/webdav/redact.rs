@@ -213,7 +213,7 @@ fn contains_secret_or_affix(haystack: &str, secret: &str) -> bool {
     false
 }
 
-fn scrub_auth_headers(text: &str) -> String {
+pub(crate) fn scrub_auth_headers(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     let mut prev_is_word = false;

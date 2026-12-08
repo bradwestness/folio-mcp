@@ -14,7 +14,7 @@ use folio_mcp::carddav;
 use folio_mcp::config::{
     AppConfig, DiscoveryConfig, ManualAccountConfig, SafetyConfig, WritesConfig,
 };
-use folio_mcp::mcp::serve_io;
+use folio_mcp::mcp::{MAX_MCP_RESPONSE_BYTES, serve_io};
 use folio_mcp::model::{AuthMethod, HttpEndpoint};
 use folio_mcp::sanitize::SecretString;
 use folio_mcp::tasks;
@@ -806,4 +806,361 @@ async fn dav_xml_and_google_tasks_json_parse_errors_redact_secrets_and_bound_ref
     );
     assert!(!items_err.contains('\n'));
     assert!(items_err.len() < 400, "JSON error too long: {items_err}");
+}
+
+fn empty_manager() -> AccountManager {
+    AccountManager::new(AppConfig {
+        safety: SafetyConfig::default(),
+        writes: WritesConfig::default(),
+        discovery: DiscoveryConfig {
+            gnome_online_accounts: false,
+            allow_accounts: Vec::new(),
+            deny_accounts: Vec::new(),
+        },
+        accounts: Vec::new(),
+    })
+}
+
+async fn send_raw_mcp_lines(manager: &AccountManager, lines: &[&str]) -> Vec<Value> {
+    let payload = lines.join("\n") + "\n";
+    let mut out = Vec::new();
+    serve_io(manager, Cursor::new(payload.into_bytes()), &mut out)
+        .await
+        .expect("serve_io");
+    String::from_utf8(out)
+        .expect("utf8")
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("valid json response line"))
+        .collect()
+}
+
+#[tokio::test]
+async fn mcp_jsonrpc_framing_validates_ids_version_batches_and_protocol_negotiation() {
+    let manager = empty_manager();
+
+    let replies = send_raw_mcp_lines(
+        &manager,
+        &[
+            // Explicit id: null and non-scalar IDs must return -32600 with id: null (never dropped/echoed).
+            r#"{"jsonrpc":"2.0","id":null,"method":"ping"}"#,
+            r#"{"jsonrpc":"2.0","id":true,"method":"ping"}"#,
+            r#"{"jsonrpc":"2.0","id":1.5,"method":"ping"}"#,
+            r#"{"jsonrpc":"2.0","id":{"a":1},"method":"ping"}"#,
+            // Structural errors on valid JSON must return -32600 preserving valid id (not -32700).
+            r#"{"jsonrpc":"2.0","id":7,"method":123}"#,
+            r#"{"jsonrpc":"1.0","id":8,"method":"ping"}"#,
+            r#"{"jsonrpc":"2.0","id":9,"method":"ping","params":"bad"}"#,
+            r#"{"jsonrpc":"2.0","id":10}"#,
+            // Array params on MCP object method -> -32602 preserving id.
+            r#"{"jsonrpc":"2.0","id":11,"method":"ping","params":[]}"#,
+            // Unsolicited client responses must be ignored without replying.
+            r#"{"jsonrpc":"2.0","id":12,"result":{}}"#,
+            r#"{"jsonrpc":"2.0","id":13,"error":{"code":-32000,"message":"client err"}}"#,
+            // Non-object valid JSON -> -32600 (not -32700).
+            r#""just-a-string""#,
+            // Empty batch -> -32600; notification-only batch -> no reply; mixed batch -> array.
+            "[]",
+            r#"[{"jsonrpc":"2.0","method":"notifications/initialized"}]"#,
+            r#"[{"jsonrpc":"2.0","id":20,"method":"ping"},{"jsonrpc":"2.0","method":"notifications/initialized"}]"#,
+            // initialize version negotiation: known version kept, unknown falls back, wrong type -> -32602.
+            r#"{"jsonrpc":"2.0","id":30,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}"#,
+            r#"{"jsonrpc":"2.0","id":31,"method":"initialize","params":{"protocolVersion":"9999-01-01"}}"#,
+            r#"{"jsonrpc":"2.0","id":32,"method":"initialize","params":{"protocolVersion":""}}"#,
+            r#"{"jsonrpc":"2.0","id":33,"method":"initialize","params":{"protocolVersion":123}}"#,
+        ],
+    )
+    .await;
+
+    assert_eq!(replies.len(), 16);
+    for (idx, reply) in replies.iter().enumerate().take(4) {
+        assert_eq!(reply["error"]["code"], -32600, "case {idx}: {reply}");
+        assert_eq!(reply["id"], Value::Null, "case {idx}: {reply}");
+    }
+    for (idx, expected_id) in [(4, 7), (5, 8), (6, 9), (7, 10)] {
+        assert_eq!(replies[idx]["error"]["code"], -32600, "case {idx}");
+        assert_eq!(replies[idx]["id"], expected_id, "case {idx}");
+    }
+    assert_eq!(replies[8]["error"]["code"], -32602);
+    assert_eq!(replies[8]["id"], 11);
+    assert_eq!(replies[9]["error"]["code"], -32600);
+    assert_eq!(replies[10]["error"]["code"], -32600);
+
+    let batch = replies[11].as_array().expect("batch array reply");
+    assert_eq!(batch.len(), 1);
+    assert_eq!(batch[0]["id"], 20);
+
+    assert_eq!(replies[12]["result"]["protocolVersion"], "2024-11-05");
+    assert_eq!(replies[13]["result"]["protocolVersion"], "2025-03-26");
+    assert_eq!(replies[14]["result"]["protocolVersion"], "2025-03-26");
+    assert_eq!(replies[15]["error"]["code"], -32602);
+}
+
+#[tokio::test]
+async fn mcp_error_boundary_sanitizes_redacts_and_bounds_messages() {
+    let manager = empty_manager();
+    let long_secret_method = format!(
+        "bad\u{E0049}\u{202E}\x1B[31m Authorization: Bearer secret-method-tok {}",
+        "m".repeat(1_000)
+    );
+    let method_req = json!({"jsonrpc":"2.0","id":1,"method":long_secret_method}).to_string();
+
+    let bad_json = format!(
+        r#"{{"jsonrpc":"2.0", "payload":"Bearer raw-parse-tok-{}"#,
+        "p".repeat(1_000)
+    );
+
+    let bad_account = format!(
+        "acct\u{200B}\u{E0049}\u{202E} Authorization: Bearer secret-acct-tok Basic dXNlcjpwYXNz {}",
+        "a".repeat(300)
+    );
+    let tool_req = json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": { "name": "list_mailboxes", "arguments": { "account": bad_account } }
+    })
+    .to_string();
+
+    let replies = send_raw_mcp_lines(&manager, &[&method_req, &bad_json, &tool_req]).await;
+    assert_eq!(replies.len(), 3);
+
+    let m_msg = replies[0]["error"]["message"].as_str().expect("method err");
+    assert!(!m_msg.contains("secret-method-tok"));
+    assert!(!m_msg.contains('\u{E0049}'));
+    assert!(!m_msg.contains('\u{202E}'));
+    assert!(!m_msg.contains('\x1B'));
+    assert!(m_msg.len() < 600);
+
+    assert_eq!(replies[1]["error"]["code"], -32700);
+    let p_msg = replies[1]["error"]["message"].as_str().expect("parse err");
+    assert!(!p_msg.contains("raw-parse-tok"));
+    assert!(p_msg.len() < 200);
+
+    assert_eq!(replies[2]["result"]["isError"], true);
+    let t_msg = replies[2]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("tool err");
+    assert!(!t_msg.contains("secret-acct-tok"));
+    assert!(!t_msg.contains("dXNlcjpwYXNz"));
+    assert!(!t_msg.contains('\u{200B}'));
+    assert!(!t_msg.contains('\u{E0049}'));
+    assert!(!t_msg.contains('\u{202E}'));
+    assert!(t_msg.len() < 600);
+}
+
+#[tokio::test]
+async fn mcp_read_tools_reject_invalid_types_unknown_keys_and_unbounded_inputs() {
+    let manager = empty_manager();
+    let reqs = [
+        // Non-object arguments on list_accounts must fail with -32602.
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_accounts","arguments":"bad"}}),
+        // Unknown key on list_accounts and search_messages (additionalProperties: false).
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_accounts","arguments":{"extra":1}}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search_messages","arguments":{"account":"work","folder":"Sent"}}}),
+        // Wrong-type optional filters and limit: 0 / -5 must fail before account resolution.
+        json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"search_messages","arguments":{"account":"work","unread_only":"true"}}}),
+        json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"search_messages","arguments":{"account":"work","limit":0}}}),
+        json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"list_events","arguments":{"account":"work","start":20_261_208}}}),
+        json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"list_tasks","arguments":{"account":"work","include_completed":"true"}}}),
+        // uid: 0 must fail before account resolution.
+        json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"read_message","arguments":{"account":"work","uid":0}}}),
+        // Oversized thread_id and oversized CardDAV query (30x XML amplification guard).
+        json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"read_thread","arguments":{"account":"work","thread_id":"1".repeat(30)}}}),
+        json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"search_contacts","arguments":{"account":"work","query":"&".repeat(2_048)}}}),
+    ];
+    let raw_lines: Vec<String> = reqs.iter().map(ToString::to_string).collect();
+    let line_slices: Vec<&str> = raw_lines.iter().map(String::as_str).collect();
+    let replies = send_raw_mcp_lines(&manager, &line_slices).await;
+
+    assert_eq!(replies.len(), 10);
+    assert_eq!(replies[0]["error"]["code"], -32602);
+    for (idx, reply) in replies.iter().enumerate().skip(1) {
+        assert_eq!(reply["result"]["isError"], true, "case {idx}: {reply}");
+        let msg = reply["result"]["content"][0]["text"]
+            .as_str()
+            .expect("error text");
+        assert!(
+            msg.contains("invalid argument"),
+            "case {idx} should fail argument validation before account lookup, got: {msg}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn check_file_sizes_script_validates_max_lines_and_missing_trailing_newline() {
+    use std::process::Command;
+
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let script = repo_root.join("scripts/check-file-sizes.sh");
+
+    // 1. Rejects non-numeric / arithmetic-injection MAX_LINES before running.
+    let bad_env = Command::new("/bin/bash")
+        .arg(&script)
+        .env("MAX_LINES", "BASH_VERSINFO[0]")
+        .output()
+        .expect("run check-file-sizes.sh");
+    assert!(!bad_env.status.success());
+
+    // 2. Counts a file missing a trailing newline accurately and fails when exceeding MAX_LINES.
+    let temp = tempfile::tempdir().expect("tempdir");
+    let scripts_dir = temp.path().join("scripts");
+    let src_dir = temp.path().join("src");
+    std::fs::create_dir_all(&scripts_dir).expect("mkdir scripts");
+    std::fs::create_dir_all(&src_dir).expect("mkdir src");
+    let copied = scripts_dir.join("check-file-sizes.sh");
+    std::fs::copy(&script, &copied).expect("copy script");
+
+    // 3 lines with NO trailing newline (wc -l would report 2).
+    std::fs::write(src_dir.join("lib.rs"), "line1\nline2\nline3").expect("write lib.rs");
+    let fail_out = Command::new("/bin/bash")
+        .arg(&copied)
+        .env("MAX_LINES", "2")
+        .output()
+        .expect("run copied script");
+    assert!(
+        !fail_out.status.success(),
+        "3-line file without trailing newline must fail MAX_LINES=2"
+    );
+
+    // 3. Fails closed when src/ has zero .rs files.
+    std::fs::remove_file(src_dir.join("lib.rs")).expect("remove lib.rs");
+    let zero_out = Command::new("/bin/bash")
+        .arg(&copied)
+        .output()
+        .expect("run on empty src");
+    assert!(!zero_out.status.success(), "empty src/ must fail closed");
+}
+
+fn manager_with_padded_account(name_len: usize) -> AccountManager {
+    AccountManager::new(AppConfig {
+        safety: SafetyConfig::default(),
+        writes: WritesConfig::default(),
+        discovery: DiscoveryConfig {
+            gnome_online_accounts: false,
+            allow_accounts: Vec::new(),
+            deny_accounts: Vec::new(),
+        },
+        accounts: vec![ManualAccountConfig {
+            id: "padded".into(),
+            name: "x".repeat(name_len),
+            email: Some("alex@example.com".into()),
+            imap_host: None,
+            imap_port: 993,
+            imap_username: None,
+            smtp_host: None,
+            smtp_port: 465,
+            smtp_username: None,
+            caldav_url: None,
+            caldav_username: None,
+            carddav_url: None,
+            carddav_username: None,
+        }],
+    })
+}
+
+#[tokio::test]
+async fn mcp_batch_headroom_handles_escaped_request_ids_near_max_response_bytes() {
+    let ctrl_id = "\u{0001}".repeat(256);
+    let backslash_id = "\\".repeat(256);
+
+    // Case 1: item 0 (~1,048,050 bytes) sits within 512 bytes of MAX_MCP_RESPONSE_BYTES;
+    // item 1 uses a 256-byte control-char ID (1,538 bytes JSON-encoded).
+    // Previously this overflowed MAX_MCP_RESPONSE_BYTES and aborted serve_io.
+    let manager_tight = manager_with_padded_account(523_750);
+    let tight_batch = json!([
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_accounts", "arguments": {}}},
+        {"jsonrpc": "2.0", "id": ctrl_id, "method": "tools/list"}
+    ])
+    .to_string()
+        + "\n";
+    let mut out_tight = Vec::new();
+    serve_io(
+        &manager_tight,
+        Cursor::new(tight_batch.into_bytes()),
+        &mut out_tight,
+    )
+    .await
+    .expect("serve_io must stay within MAX_MCP_RESPONSE_BYTES");
+    assert!(
+        out_tight.len() <= MAX_MCP_RESPONSE_BYTES,
+        "wire line {} exceeded {MAX_MCP_RESPONSE_BYTES}",
+        out_tight.len()
+    );
+    let tight_reply: Value =
+        serde_json::from_slice(&out_tight).expect("valid bounded batch JSON line");
+    let tight_arr = tight_reply.as_array().expect("batch array");
+    assert_eq!(tight_arr.len(), 2);
+    assert_eq!(tight_arr[0]["id"], 1);
+    assert_eq!(tight_arr[0]["error"]["code"], -32603);
+    assert_eq!(tight_arr[1]["id"], ctrl_id);
+    assert!(tight_arr[1]["result"]["tools"].is_array());
+
+    // Case 2: item 0 (~1,046,450 bytes) IS accepted, forcing item 1 (256-byte control-char ID)
+    // into the fallback omission branch; the full wire line including '\n' must still fit.
+    let manager_fit = manager_with_padded_account(522_950);
+    let fit_batch = json!([
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_accounts", "arguments": {}}},
+        {"jsonrpc": "2.0", "id": ctrl_id, "method": "tools/list"}
+    ])
+    .to_string()
+        + "\n";
+    let mut out_fit = Vec::new();
+    serve_io(
+        &manager_fit,
+        Cursor::new(fit_batch.into_bytes()),
+        &mut out_fit,
+    )
+    .await
+    .expect("serve_io must accept item 0 and emit bounded fallback for escaped ID");
+    assert!(out_fit.len() <= MAX_MCP_RESPONSE_BYTES);
+    let fit_reply: Value = serde_json::from_slice(&out_fit).expect("valid bounded batch JSON");
+    let fit_arr = fit_reply.as_array().expect("batch array");
+    assert_eq!(fit_arr.len(), 2);
+    assert_eq!(fit_arr[0]["result"]["isError"], false);
+    assert_eq!(fit_arr[1]["id"], ctrl_id);
+    assert_eq!(fit_arr[1]["error"]["code"], -32603);
+
+    // Case 3: full 16-item batch where item 0 (~1,014,950 bytes) is accepted and all 15 trailing
+    // items use worst-case escaped IDs (control chars and backslashes) hitting fallback.
+    let manager_16 = manager_with_padded_account(507_200);
+    let mut batch_16 = vec![
+        json!({"jsonrpc": "2.0", "id": 0, "method": "tools/call", "params": {"name": "list_accounts", "arguments": {}}}),
+    ];
+    for idx in 1..16 {
+        let escaped_id = if idx % 2 == 0 {
+            &backslash_id
+        } else {
+            &ctrl_id
+        };
+        batch_16.push(json!({
+            "jsonrpc": "2.0",
+            "id": escaped_id,
+            "method": "tools/call",
+            "params": {"name": "list_accounts", "arguments": {}}
+        }));
+    }
+    let batch_16_line = Value::Array(batch_16).to_string() + "\n";
+    let mut out_16 = Vec::new();
+    serve_io(
+        &manager_16,
+        Cursor::new(batch_16_line.into_bytes()),
+        &mut out_16,
+    )
+    .await
+    .expect("16-item batch with 15 escaped ID fallbacks must fit within MAX_MCP_RESPONSE_BYTES");
+    assert!(out_16.len() <= MAX_MCP_RESPONSE_BYTES);
+    let reply_16: Value = serde_json::from_slice(&out_16).expect("valid 16-item batch JSON");
+    let arr_16 = reply_16.as_array().expect("batch array");
+    assert_eq!(arr_16.len(), 16);
+    assert_eq!(arr_16[0]["result"]["isError"], false);
+    for (idx, item) in arr_16.iter().enumerate().skip(1) {
+        let expected_id = if idx % 2 == 0 {
+            &backslash_id
+        } else {
+            &ctrl_id
+        };
+        assert_eq!(item["id"], *expected_id, "case {idx}");
+        assert_eq!(item["error"]["code"], -32603, "case {idx}");
+    }
 }

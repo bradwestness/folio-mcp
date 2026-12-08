@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-08
+
+### Security & Reliability
+- Hardened MCP JSON-RPC 2.0 framing (`src/mcp/{mod,response}.rs`): validates `jsonrpc == "2.0"`, distinguishes absent `id` notifications from `id: null` / non-scalar / oversized IDs, handles bounded batches (rejecting `[]` and >16 items) with headroom for worst-case escaped request IDs, negotiates `initialize` `protocolVersion`, and enforces a hard 1 MiB outbound response frame ceiling (including trailing newline) with compact-JSON fallback.
+- Centralized outbound MCP error sanitization (`src/mcp/response.rs`): scrubs `Authorization`/`Bearer`/`Basic` headers, strips control and invisible Unicode characters, caps error text at 512 chars, and removes raw `serde_json` payload reflections from `-32700` parse errors.
+- Enforced strict schema/type/length validation before account/credential resolution across all 11 MCP read tools (`src/mcp/{args,tools}.rs`): rejects non-object `arguments`, unknown keys (`additionalProperties: false`), wrong-type optionals, `limit < 1`, zero `uid`/`thread_id`, and oversized query strings, plus an aggregate 64,000-char multi-item body budget.
+- Hardened CI & publishing workflows and scripts (`.github/workflows/{ci,publish-docs,publish-wiki}.yml`, `scripts/check-file-sizes.sh`): least-privilege `contents: read` / deploy-only Pages permissions, `persist-credentials: false`, ephemeral `GIT_CONFIG_*` `extraheader` auth for wiki publishing (removing tokens from remote URLs/argv), and Bash 3.2-compatible, fail-closed `check-file-sizes.sh` counting files without trailing newlines accurately.
+
 ## [0.2.6] - 2026-12-08
 
 ### Security & Reliability

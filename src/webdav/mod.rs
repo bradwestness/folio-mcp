@@ -10,6 +10,7 @@ use reqwest::{Client, Method, RequestBuilder, StatusCode};
 use url::Url;
 
 use self::redact::redact_http_error_preview;
+pub(crate) use self::redact::scrub_auth_headers;
 use crate::error::{FolioError, Result};
 use crate::model::{AuthMethod, HttpEndpoint};
 

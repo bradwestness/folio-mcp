@@ -5,12 +5,20 @@ use serde_json::{Value, json};
 use crate::accounts::AccountManager;
 use crate::caldav;
 use crate::carddav;
-use crate::config::WritesConfig;
+use crate::config::{HARD_MAX_RESULTS, WritesConfig};
 use crate::error::{FolioError, Result};
 use crate::mail;
 use crate::mail::mime::MailSearchQuery;
+use crate::mcp::args::{
+    MAX_ACCOUNT_ARG_BYTES, MAX_CALENDAR_ID_ARG_BYTES, MAX_DATE_ARG_BYTES, MAX_IDENTIFIER_ARG_BYTES,
+    MAX_QUERY_ARG_BYTES, expect_object, opt_bool, opt_limit, opt_str, per_item_body_chars,
+    reject_unknown_keys, req_nonzero_u32, req_str, req_thread_id,
+};
 use crate::mcp::write_tools::{dispatch_write_tool, is_write_tool, write_tool_definitions};
+use crate::sanitize::sanitize_single_line;
 use crate::tasks;
+
+const MAX_THREAD_RESULTS: usize = 50;
 
 /// Returns the MCP `tools/list` JSON array for all read-only tools plus any enabled write tools.
 #[must_use]
@@ -36,11 +44,13 @@ pub fn tool_definitions(writes: &WritesConfig) -> Vec<Value> {
 
 /// Dispatches an MCP `tools/call` invocation and returns a serialized JSON payload.
 pub async fn dispatch_tool(manager: &AccountManager, name: &str, args: &Value) -> Result<Value> {
+    let _ = expect_object(args)?;
     if is_write_tool(name) {
         return dispatch_write_tool(manager, name, args).await;
     }
     match name {
         "list_accounts" => {
+            reject_unknown_keys(args, &[])?;
             let accounts = manager.list_accounts().await?;
             Ok(json!({ "accounts": accounts }))
         }
@@ -51,7 +61,8 @@ pub async fn dispatch_tool(manager: &AccountManager, name: &str, args: &Value) -
         "search_contacts" | "get_contact" => dispatch_contacts_tool(manager, name, args).await,
         "list_task_lists" | "list_tasks" => dispatch_tasks_tool(manager, name, args).await,
         other => Err(FolioError::InvalidArgument(format!(
-            "unknown tool '{other}'"
+            "unknown tool '{}'",
+            sanitize_single_line(other, 64)
         ))),
     }
 }
@@ -59,41 +70,61 @@ pub async fn dispatch_tool(manager: &AccountManager, name: &str, args: &Value) -
 async fn dispatch_mail_tool(manager: &AccountManager, name: &str, args: &Value) -> Result<Value> {
     let safety = &manager.config().safety;
     let max_body = safety.effective_max_body_chars();
-    let account = req_str(args, "account")?;
-    let ep = manager.resolve_imap(account).await?;
 
     match name {
         "list_mailboxes" => {
+            reject_unknown_keys(args, &["account"])?;
+            let account = req_str(args, "account", MAX_ACCOUNT_ARG_BYTES)?;
+            let ep = manager.resolve_imap(account).await?;
             let mailboxes = mail::list_mailboxes(&ep).await?;
             Ok(json!({ "mailboxes": mailboxes }))
         }
         "search_messages" => {
+            reject_unknown_keys(
+                args,
+                &[
+                    "account",
+                    "mailbox",
+                    "query",
+                    "from",
+                    "subject",
+                    "since",
+                    "unread_only",
+                    "limit",
+                ],
+            )?;
+            let account = req_str(args, "account", MAX_ACCOUNT_ARG_BYTES)?;
             let query = MailSearchQuery {
-                mailbox: opt_str(args, "mailbox").map(ToString::to_string),
-                query: opt_str(args, "query").map(ToString::to_string),
-                from: opt_str(args, "from").map(ToString::to_string),
-                subject: opt_str(args, "subject").map(ToString::to_string),
-                since: opt_str(args, "since").map(ToString::to_string),
-                unread_only: args
-                    .get("unread_only")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
+                mailbox: opt_str(args, "mailbox", MAX_QUERY_ARG_BYTES)?.map(ToString::to_string),
+                query: opt_str(args, "query", MAX_QUERY_ARG_BYTES)?.map(ToString::to_string),
+                from: opt_str(args, "from", MAX_QUERY_ARG_BYTES)?.map(ToString::to_string),
+                subject: opt_str(args, "subject", MAX_QUERY_ARG_BYTES)?.map(ToString::to_string),
+                since: opt_str(args, "since", MAX_DATE_ARG_BYTES)?.map(ToString::to_string),
+                unread_only: opt_bool(args, "unread_only")?,
             };
-            let limit = safety.clamp_limit(opt_usize(args, "limit"));
+            let limit = opt_limit(args, "limit", safety, HARD_MAX_RESULTS)?;
+            let ep = manager.resolve_imap(account).await?;
             let messages = mail::search_messages(&ep, &query, limit).await?;
             Ok(json!({ "messages": messages }))
         }
         "read_message" => {
-            let mailbox = opt_str(args, "mailbox").unwrap_or("INBOX");
-            let uid = req_u32(args, "uid")?;
+            reject_unknown_keys(args, &["account", "mailbox", "uid"])?;
+            let account = req_str(args, "account", MAX_ACCOUNT_ARG_BYTES)?;
+            let mailbox = opt_str(args, "mailbox", MAX_QUERY_ARG_BYTES)?.unwrap_or("INBOX");
+            let uid = req_nonzero_u32(args, "uid")?;
+            let ep = manager.resolve_imap(account).await?;
             let message = mail::read_message(&ep, mailbox, uid, max_body).await?;
             Ok(json!({ "message": message }))
         }
         "read_thread" => {
-            let mailbox = opt_str(args, "mailbox").unwrap_or("INBOX");
-            let thread_id = req_str(args, "thread_id")?;
-            let limit = safety.clamp_limit(opt_usize(args, "limit")).min(50);
-            let messages = mail::read_thread(&ep, mailbox, thread_id, limit, max_body).await?;
+            reject_unknown_keys(args, &["account", "mailbox", "thread_id", "limit"])?;
+            let account = req_str(args, "account", MAX_ACCOUNT_ARG_BYTES)?;
+            let mailbox = opt_str(args, "mailbox", MAX_QUERY_ARG_BYTES)?.unwrap_or("INBOX");
+            let thread_id = req_thread_id(args, "thread_id")?;
+            let limit = opt_limit(args, "limit", safety, MAX_THREAD_RESULTS)?;
+            let body_budget = per_item_body_chars(max_body, limit);
+            let ep = manager.resolve_imap(account).await?;
+            let messages = mail::read_thread(&ep, mailbox, thread_id, limit, body_budget).await?;
             Ok(json!({ "messages": messages }))
         }
         _ => unreachable!(),
@@ -106,25 +137,26 @@ async fn dispatch_calendar_tool(
     args: &Value,
 ) -> Result<Value> {
     let safety = &manager.config().safety;
-    let account = req_str(args, "account")?;
-    let ep = manager.resolve_caldav(account).await?;
 
     match name {
         "list_calendars" => {
+            reject_unknown_keys(args, &["account"])?;
+            let account = req_str(args, "account", MAX_ACCOUNT_ARG_BYTES)?;
+            let ep = manager.resolve_caldav(account).await?;
             let calendars = caldav::list_calendars(&ep).await?;
             Ok(json!({ "calendars": calendars }))
         }
         "list_events" => {
-            let limit = safety.clamp_limit(opt_usize(args, "limit"));
-            let events = caldav::list_events(
-                &ep,
-                opt_str(args, "calendar_id"),
-                opt_str(args, "start"),
-                opt_str(args, "end"),
-                limit,
-                safety.effective_max_body_chars(),
-            )
-            .await?;
+            reject_unknown_keys(args, &["account", "calendar_id", "start", "end", "limit"])?;
+            let account = req_str(args, "account", MAX_ACCOUNT_ARG_BYTES)?;
+            let calendar_id = opt_str(args, "calendar_id", MAX_CALENDAR_ID_ARG_BYTES)?;
+            let start = opt_str(args, "start", MAX_DATE_ARG_BYTES)?;
+            let end = opt_str(args, "end", MAX_DATE_ARG_BYTES)?;
+            let limit = opt_limit(args, "limit", safety, HARD_MAX_RESULTS)?;
+            let body_budget = per_item_body_chars(safety.effective_max_body_chars(), limit);
+            let ep = manager.resolve_caldav(account).await?;
+            let events =
+                caldav::list_events(&ep, calendar_id, start, end, limit, body_budget).await?;
             Ok(json!({ "events": events }))
         }
         _ => unreachable!(),
@@ -138,18 +170,23 @@ async fn dispatch_contacts_tool(
 ) -> Result<Value> {
     let safety = &manager.config().safety;
     let max_body = safety.effective_max_body_chars();
-    let account = req_str(args, "account")?;
-    let ep = manager.resolve_carddav(account).await?;
 
     match name {
         "search_contacts" => {
-            let limit = safety.clamp_limit(opt_usize(args, "limit"));
-            let contacts =
-                carddav::search_contacts(&ep, opt_str(args, "query"), limit, max_body).await?;
+            reject_unknown_keys(args, &["account", "query", "limit"])?;
+            let account = req_str(args, "account", MAX_ACCOUNT_ARG_BYTES)?;
+            let query = opt_str(args, "query", MAX_QUERY_ARG_BYTES)?;
+            let limit = opt_limit(args, "limit", safety, HARD_MAX_RESULTS)?;
+            let body_budget = per_item_body_chars(max_body, limit);
+            let ep = manager.resolve_carddav(account).await?;
+            let contacts = carddav::search_contacts(&ep, query, limit, body_budget).await?;
             Ok(json!({ "contacts": contacts }))
         }
         "get_contact" => {
-            let contact_id = req_str(args, "contact_id")?;
+            reject_unknown_keys(args, &["account", "contact_id"])?;
+            let account = req_str(args, "account", MAX_ACCOUNT_ARG_BYTES)?;
+            let contact_id = req_str(args, "contact_id", MAX_IDENTIFIER_ARG_BYTES)?;
+            let ep = manager.resolve_carddav(account).await?;
             let contact = carddav::get_contact(&ep, contact_id, max_body).await?;
             Ok(json!({ "contact": contact }))
         }
@@ -159,27 +196,30 @@ async fn dispatch_contacts_tool(
 
 async fn dispatch_tasks_tool(manager: &AccountManager, name: &str, args: &Value) -> Result<Value> {
     let safety = &manager.config().safety;
-    let account = req_str(args, "account")?;
-    let (ep, is_google) = manager.resolve_tasks(account).await?;
 
     match name {
         "list_task_lists" => {
+            reject_unknown_keys(args, &["account"])?;
+            let account = req_str(args, "account", MAX_ACCOUNT_ARG_BYTES)?;
+            let (ep, is_google) = manager.resolve_tasks(account).await?;
             let lists = tasks::list_task_lists(&ep, is_google).await?;
             Ok(json!({ "task_lists": lists }))
         }
         "list_tasks" => {
-            let include_completed = args
-                .get("include_completed")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let limit = safety.clamp_limit(opt_usize(args, "limit"));
+            reject_unknown_keys(args, &["account", "list_id", "include_completed", "limit"])?;
+            let account = req_str(args, "account", MAX_ACCOUNT_ARG_BYTES)?;
+            let list_id = opt_str(args, "list_id", MAX_CALENDAR_ID_ARG_BYTES)?;
+            let include_completed = opt_bool(args, "include_completed")?;
+            let limit = opt_limit(args, "limit", safety, HARD_MAX_RESULTS)?;
+            let body_budget = per_item_body_chars(safety.effective_max_body_chars(), limit);
+            let (ep, is_google) = manager.resolve_tasks(account).await?;
             let items = tasks::list_tasks(
                 &ep,
                 is_google,
-                opt_str(args, "list_id"),
+                list_id,
                 include_completed,
                 limit,
-                safety.effective_max_body_chars(),
+                body_budget,
             )
             .await?;
             Ok(json!({ "tasks": items }))
@@ -367,34 +407,4 @@ fn tasks_tool_definitions(ro: &Value) -> Vec<Value> {
             "annotations": ro
         }),
     ]
-}
-
-fn req_str<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
-    args.get(key)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| FolioError::InvalidArgument(format!("missing required string '{key}'")))
-}
-
-fn opt_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
-    args.get(key)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-}
-
-fn opt_usize(args: &Value, key: &str) -> Option<usize> {
-    args.get(key)
-        .and_then(Value::as_u64)
-        .and_then(|v| usize::try_from(v).ok())
-}
-
-fn req_u32(args: &Value, key: &str) -> Result<u32> {
-    let raw = args
-        .get(key)
-        .and_then(Value::as_u64)
-        .ok_or_else(|| FolioError::InvalidArgument(format!("missing required integer '{key}'")))?;
-    u32::try_from(raw)
-        .map_err(|_| FolioError::InvalidArgument(format!("'{key}' is out of u32 range")))
 }
