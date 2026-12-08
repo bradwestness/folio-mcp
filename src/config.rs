@@ -1,10 +1,14 @@
 //! User configuration (`~/.config/folio-mcp/config.toml`) and safety policy.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::{FolioError, Result};
+
+/// Maximum accepted `config.toml` file size (1 MiB) to prevent unbounded allocations.
+const MAX_CONFIG_BYTES: usize = 1024 * 1024;
 
 /// Default maximum number of items returned by list/search tools.
 pub const DEFAULT_MAX_RESULTS: usize = 25;
@@ -17,6 +21,7 @@ pub const HARD_MAX_BODY_CHARS: usize = 64_000;
 
 /// Top-level configuration loaded from `~/.config/folio-mcp/config.toml`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AppConfig {
     /// Global safety & output limits.
     #[serde(default)]
@@ -35,6 +40,7 @@ pub struct AppConfig {
 /// Granular opt-in write scopes (strictly disabled by default).
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WritesConfig {
     /// Allow creating IMAP drafts (`create_draft`).
     #[serde(default)]
@@ -76,6 +82,7 @@ impl WritesConfig {
 
 /// Safety and truncation limits applied to all MCP responses.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SafetyConfig {
     /// Default limit for search/list tools.
     #[serde(default = "default_max_results")]
@@ -111,6 +118,7 @@ impl SafetyConfig {
 
 /// Controls which OS-native discovery backends and account IDs are exposed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DiscoveryConfig {
     /// Enable GNOME Online Accounts D-Bus discovery on Linux (default: `true`).
     #[serde(default = "default_true")]
@@ -137,10 +145,14 @@ impl DiscoveryConfig {
     /// Returns `true` if an account with the given `id` and optional `email` is permitted.
     #[must_use]
     pub fn is_account_allowed(&self, id: &str, email: Option<&str>) -> bool {
+        let id = id.trim();
+        let email = email.map(str::trim).filter(|e| !e.is_empty());
         let matches = |list: &[String]| {
-            list.iter().any(|entry| {
-                entry.eq_ignore_ascii_case(id)
-                    || email.is_some_and(|e| entry.eq_ignore_ascii_case(e))
+            list.iter().any(|raw| {
+                let entry = raw.trim();
+                !entry.is_empty()
+                    && ((!id.is_empty() && entry.eq_ignore_ascii_case(id))
+                        || email.is_some_and(|e| entry.eq_ignore_ascii_case(e)))
             })
         };
 
@@ -156,6 +168,7 @@ impl DiscoveryConfig {
 
 /// Manually configured IMAP / CalDAV / CardDAV account backed by the OS keyring.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ManualAccountConfig {
     /// Unique account identifier (e.g. `fastmail`, `work`).
     pub id: String,
@@ -194,28 +207,97 @@ pub fn default_config_path() -> Option<PathBuf> {
 }
 
 /// Loads configuration from an explicit `path` (failing closed if missing) or the default
-/// user config path (returning defaults when the default file is absent).
+/// user config path (returning defaults only when the default file genuinely does not exist).
 pub fn load_config(path: Option<&Path>) -> Result<AppConfig> {
-    let file_path = if let Some(p) = path {
-        if !p.exists() {
-            return Err(FolioError::Config(format!(
-                "config file not found: {}",
-                p.display()
-            )));
-        }
-        p.to_path_buf()
+    if let Some(p) = path {
+        load_config_from(p, true)
     } else {
         let Some(default_path) = default_config_path() else {
             return Ok(AppConfig::default());
         };
-        if !default_path.exists() {
-            return Ok(AppConfig::default());
-        }
-        default_path
-    };
+        load_config_from(&default_path, false)
+    }
+}
 
-    let raw = std::fs::read_to_string(&file_path).map_err(|err| {
-        FolioError::Config(format!("failed to read {}: {err}", file_path.display()))
+fn load_config_from(file_path: &Path, is_explicit: bool) -> Result<AppConfig> {
+    match std::fs::metadata(file_path) {
+        Ok(meta) => {
+            if !meta.is_file() {
+                return Err(FolioError::Config(format!(
+                    "config path is not a regular file: {}",
+                    file_path.display()
+                )));
+            }
+            if meta.len() > MAX_CONFIG_BYTES as u64 {
+                return Err(FolioError::Config(format!(
+                    "config file {} exceeds maximum size of {MAX_CONFIG_BYTES} bytes",
+                    file_path.display()
+                )));
+            }
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            match std::fs::symlink_metadata(file_path) {
+                Ok(_) => {
+                    return Err(FolioError::Config(format!(
+                        "config file is a broken symlink: {}",
+                        file_path.display()
+                    )));
+                }
+                Err(sym_err) if sym_err.kind() == std::io::ErrorKind::NotFound => {
+                    if is_explicit {
+                        return Err(FolioError::Config(format!(
+                            "config file not found: {}",
+                            file_path.display()
+                        )));
+                    }
+                    return Ok(AppConfig::default());
+                }
+                Err(sym_err) => {
+                    return Err(FolioError::Config(format!(
+                        "failed to inspect {}: {sym_err}",
+                        file_path.display()
+                    )));
+                }
+            }
+        }
+        Err(err) => {
+            return Err(FolioError::Config(format!(
+                "failed to access {}: {err}",
+                file_path.display()
+            )));
+        }
+    }
+
+    let file = std::fs::File::open(file_path).map_err(|err| {
+        FolioError::Config(format!("failed to open {}: {err}", file_path.display()))
+    })?;
+    let open_meta = file.metadata().map_err(|err| {
+        FolioError::Config(format!("failed to inspect {}: {err}", file_path.display()))
+    })?;
+    if !open_meta.is_file() {
+        return Err(FolioError::Config(format!(
+            "config path is not a regular file: {}",
+            file_path.display()
+        )));
+    }
+
+    let mut buf = Vec::new();
+    file.take((MAX_CONFIG_BYTES + 1) as u64)
+        .read_to_end(&mut buf)
+        .map_err(|err| {
+            FolioError::Config(format!("failed to read {}: {err}", file_path.display()))
+        })?;
+    if buf.len() > MAX_CONFIG_BYTES {
+        return Err(FolioError::Config(format!(
+            "config file {} exceeds maximum size of {MAX_CONFIG_BYTES} bytes",
+            file_path.display()
+        )));
+    }
+    let raw = String::from_utf8(buf).map_err(|err| {
+        FolioError::Config(format!(
+            "config file {} is not valid UTF-8: {err}",
+            file_path.display()
+        ))
     })?;
 
     toml::from_str::<AppConfig>(&raw).map_err(|err| {
@@ -289,5 +371,99 @@ mod tests {
         ));
         let err = load_config(Some(&missing)).expect_err("missing explicit --config must error");
         assert!(matches!(err, FolioError::Config(_)));
+    }
+
+    #[test]
+    fn default_missing_config_returns_defaults() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let missing = dir.path().join("does-not-exist.toml");
+        let cfg = load_config_from(&missing, false).expect("absent default config returns default");
+        assert!(cfg.discovery.gnome_online_accounts);
+        assert!(cfg.accounts.is_empty());
+    }
+
+    #[test]
+    fn rejects_unknown_fields_in_all_config_sections() {
+        let cases = [
+            "[discover]\ngnome_online_accounts = false\n",
+            "[discovery]\ndeny_account = [\"work@corp.com\"]\n",
+            "[writes]\nallow_send = true\n",
+            "[safety]\nmax_result = 10\n",
+            "[[accounts]]\nid = \"a\"\nname = \"A\"\nimap_server = \"imap.example.com\"\n",
+        ];
+        for raw in cases {
+            assert!(
+                toml::from_str::<AppConfig>(raw).is_err(),
+                "expected unknown field error for:\n{raw}"
+            );
+        }
+    }
+
+    #[test]
+    fn allow_and_deny_filters_trim_whitespace_and_skip_empty_entries() {
+        let cfg = DiscoveryConfig {
+            gnome_online_accounts: true,
+            allow_accounts: vec!["  personal@example.com  ".into(), "   ".into()],
+            deny_accounts: vec!["  work@corp.com  ".into(), String::new()],
+        };
+        assert!(cfg.is_account_allowed("goa_1", Some(" PERSONAL@EXAMPLE.COM ")));
+        assert!(!cfg.is_account_allowed("goa_2", Some("work@corp.com")));
+        assert!(!cfg.is_account_allowed("", None));
+
+        // Whitespace-only allow_accounts list fails closed rather than opening all accounts.
+        let empty_allow = DiscoveryConfig {
+            gnome_online_accounts: true,
+            allow_accounts: vec!["   ".into()],
+            deny_accounts: Vec::new(),
+        };
+        assert!(!empty_allow.is_account_allowed("goa_1", Some("user@example.com")));
+    }
+
+    #[test]
+    fn load_config_rejects_directory_and_oversized_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let dir_err = load_config_from(dir.path(), false).expect_err("directory must be rejected");
+        assert!(matches!(dir_err, FolioError::Config(_)));
+
+        let huge_path = dir.path().join("huge.toml");
+        let oversized = vec![b'#'; MAX_CONFIG_BYTES + 16];
+        std::fs::write(&huge_path, oversized).expect("write oversized file");
+        let size_err =
+            load_config_from(&huge_path, false).expect_err("oversized config must be rejected");
+        assert!(matches!(size_err, FolioError::Config(_)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn default_config_fails_closed_on_broken_symlink_and_unreadable_file() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let broken = dir.path().join("broken.toml");
+        symlink(dir.path().join("nonexistent-target.toml"), &broken).expect("symlink");
+        let sym_err =
+            load_config_from(&broken, false).expect_err("broken symlink must fail closed");
+        assert!(matches!(sym_err, FolioError::Config(_)));
+
+        let locked_dir = dir.path().join("locked");
+        std::fs::create_dir(&locked_dir).expect("mkdir");
+        let restricted = locked_dir.join("config.toml");
+        std::fs::write(&restricted, "[discovery]\ngnome_online_accounts = false\n")
+            .expect("write config");
+        std::fs::set_permissions(&locked_dir, std::fs::Permissions::from_mode(0o000))
+            .expect("chmod 000");
+
+        let res = load_config_from(&restricted, false);
+        // Restore permissions before asserting so TempDir cleanup always succeeds.
+        let _ = std::fs::set_permissions(&locked_dir, std::fs::Permissions::from_mode(0o700));
+        // Non-root receives PermissionDenied (must fail closed); root reads the real file
+        // (must never silently fall back to AppConfig::default() where GOA is true).
+        match res {
+            Err(err) => assert!(matches!(err, FolioError::Config(_))),
+            Ok(cfg) => assert!(
+                !cfg.discovery.gnome_online_accounts,
+                "must never fall back to AppConfig::default() on unreadable config"
+            ),
+        }
     }
 }

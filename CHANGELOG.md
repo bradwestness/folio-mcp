@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-08
+
+### Security & Reliability
+- Hardened HTML-to-plain-text prompt-injection sanitization (`src/sanitize/`): linear-time HTML5 comment/RCDATA/RAWTEXT/script-double-escaped and SVG/MathML foreign-content stripping, Unicode Tag (`U+E0000..=U+E007F`) and invisible format/bidi stripping, and 512 KiB extraction cap (`tests/sanitize.rs`).
+- Validated CalDAV/CardDAV base URLs (`validate_dav_base_url`) to require TLS (allowing `http://` only on loopback hosts) and forbid embedded userinfo before fetching GOA or OS keyring credentials.
+- Hardened account discovery and lookup (`AccountManager::find_account`): exact trimmed account ID precedence over email and fail-closed rejection of empty or ambiguous account selectors.
+- Bounded Linux GNOME Online Accounts (`zbus`) session connect and D-Bus calls with a 15-second timeout and avoided opening a session bus when `GoaAuthKind::None`.
+- Hardened OS keyring lookups (`src/keyring_store.rs`): fallible OS worker thread spawn, 15-second async timeout with an atomic RAII-guarded in-flight worker cap (max 4), and `NoEntry`-only fallback between services.
+- Hardened config loading (`src/config.rs`) and CLI `secret set/delete` (`src/main.rs`): `#[serde(deny_unknown_fields)]`, fail-closed handling on broken symlinks/directories/FIFOs/unreadable files, 1 MiB config size bound, 4 KiB stdin secret cap, and strict account ID / control-character validation.
+
 ## [0.2.3] - 2026-12-08
 
 ### Fixed
