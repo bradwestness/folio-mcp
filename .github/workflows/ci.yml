@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   rust:
     name: Rust (${{ matrix.os }})
@@ -15,18 +18,21 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Check file sizes
-        if: runner.os == 'Linux'
+        if: runner.os != 'Windows'
         run: ./scripts/check-file-sizes.sh
       - name: Validate install scripts (Unix)
         if: runner.os != 'Windows'
         run: |
           /bin/bash -n scripts/install.sh
-          if command -v shellcheck >/dev/null 2>&1; then shellcheck scripts/install.sh; fi
+          /bin/bash -n scripts/check-file-sizes.sh
+          if command -v shellcheck >/dev/null 2>&1; then shellcheck scripts/install.sh scripts/check-file-sizes.sh; fi
           /bin/bash scripts/install.sh --help >/dev/null
       - name: Validate install script (Windows PowerShell 7)
         if: runner.os == 'Windows'
