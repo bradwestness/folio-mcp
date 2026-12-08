@@ -3,7 +3,9 @@
 use std::io::Cursor;
 
 use serde_json::{Value, json};
-use wiremock::matchers::{body_string_contains, header, method, path};
+use wiremock::matchers::{
+    body_string_contains, header, method, path, query_param, query_param_is_missing,
+};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use folio_mcp::accounts::AccountManager;
@@ -321,6 +323,7 @@ END:VCARD</CARD:address-data>
 
     Mock::given(method("REPORT"))
         .and(path("/carddav/v1/principals/me/lists/default/"))
+        .and(header("Depth", "0"))
         .and(body_string_contains("addressbook-multiget"))
         .respond_with(ResponseTemplate::new(207).set_body_string(multiget_body))
         .mount(&server)
@@ -376,4 +379,431 @@ async fn google_tasks_lists_and_items_parse_cleanly() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].title, "Buy coffee beans");
     assert_eq!(items[0].notes.as_deref(), Some("Light roast"));
+}
+
+#[tokio::test]
+async fn http_error_redacts_echoed_tokens_and_basic_creds_on_non_auth_statuses() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/tasks/v1/users/@me/lists"))
+        .respond_with(
+            ResponseTemplate::new(500)
+                .set_body_string("upstream error echoing test-bearer-token in payload"),
+        )
+        .mount(&server)
+        .await;
+
+    let bearer_ep = test_endpoint(format!("{}/tasks/v1", server.uri()));
+    let bearer_err = tasks::list_task_lists(&bearer_ep, true)
+        .await
+        .expect_err("500 must fail");
+    let bearer_msg = bearer_err.to_string();
+    assert!(bearer_msg.contains("500"));
+    assert!(!bearer_msg.contains("test-bearer-token"));
+
+    Mock::given(method("PROPFIND"))
+        .and(path("/dav/cal/"))
+        .respond_with(
+            ResponseTemplate::new(400)
+                .set_body_string("rejected Authorization: Basic YWxpY2U6c3VwZXItc2VjcmV0"),
+        )
+        .mount(&server)
+        .await;
+
+    let basic_ep = HttpEndpoint {
+        base_url: format!("{}/dav/cal/", server.uri()),
+        auth: AuthMethod::Password {
+            username: "alice".into(),
+            password: SecretString::new("super-secret"),
+        },
+    };
+    let basic_err = caldav::list_calendars(&basic_ep)
+        .await
+        .expect_err("400 must fail");
+    let basic_msg = basic_err.to_string();
+    assert!(basic_msg.contains("400"));
+    assert!(!basic_msg.contains("YWxpY2U6c3VwZXItc2VjcmV0"));
+    assert!(!basic_msg.contains("super-secret"));
+}
+
+#[tokio::test]
+async fn carddav_propagates_auth_and_500_without_fallback_and_drops_cross_origin_hrefs() {
+    let server = MockServer::start().await;
+    let propfind_depth0 = r#"<?xml version="1.0" encoding="utf-8"?>
+    <D:multistatus xmlns:D="DAV:" xmlns:CARD="urn:ietf:params:xml:ns:carddav">
+      <D:response>
+        <D:href>/contacts/auth/</D:href>
+        <D:propstat><D:prop><D:resourcetype><D:collection/><CARD:addressbook/></D:resourcetype></D:prop></D:propstat>
+      </D:response>
+    </D:multistatus>"#;
+
+    Mock::given(method("PROPFIND"))
+        .and(path("/contacts/auth/"))
+        .and(header("Depth", "0"))
+        .respond_with(ResponseTemplate::new(207).set_body_string(propfind_depth0))
+        .mount(&server)
+        .await;
+    Mock::given(method("REPORT"))
+        .and(path("/contacts/auth/"))
+        .respond_with(ResponseTemplate::new(401).set_body_string("unauthorized"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PROPFIND"))
+        .and(path("/contacts/auth/"))
+        .and(header("Depth", "1"))
+        .respond_with(ResponseTemplate::new(207))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    let auth_ep = test_endpoint(format!("{}/contacts/auth/", server.uri()));
+    let err = carddav::search_contacts(&auth_ep, Some("ada"), 10, 1024)
+        .await
+        .expect_err("401 must propagate immediately without fallback");
+    assert!(err.to_string().contains("401"));
+
+    // Verify cross-origin hrefs in PROPFIND Depth 1 are dropped before multiget.
+    let propfind_depth1 = r#"<?xml version="1.0" encoding="utf-8"?>
+    <D:multistatus xmlns:D="DAV:">
+      <D:response>
+        <D:href>http://169.254.169.254/latest/meta-data/</D:href>
+        <D:propstat><D:prop><D:getetag>"bad"</D:getetag></D:prop></D:propstat>
+      </D:response>
+      <D:response>
+        <D:href>/contacts/safe/good.vcf</D:href>
+        <D:propstat><D:prop><D:getetag>"1"</D:getetag></D:prop></D:propstat>
+      </D:response>
+    </D:multistatus>"#;
+    let multiget_resp = r#"<?xml version="1.0" encoding="utf-8"?>
+    <D:multistatus xmlns:D="DAV:" xmlns:CARD="urn:ietf:params:xml:ns:carddav">
+      <D:response>
+        <D:href>/contacts/safe/good.vcf</D:href>
+        <D:propstat><D:prop><CARD:address-data>BEGIN:VCARD
+UID:good-1
+FN:Good Contact
+END:VCARD</CARD:address-data></D:prop></D:propstat>
+      </D:response>
+    </D:multistatus>"#;
+
+    let safe_propfind0 = propfind_depth0.replace("/contacts/auth/", "/contacts/safe/");
+    Mock::given(method("PROPFIND"))
+        .and(path("/contacts/safe/"))
+        .and(header("Depth", "0"))
+        .respond_with(ResponseTemplate::new(207).set_body_string(safe_propfind0))
+        .mount(&server)
+        .await;
+    Mock::given(method("REPORT"))
+        .and(path("/contacts/safe/"))
+        .and(body_string_contains("addressbook-query"))
+        .respond_with(ResponseTemplate::new(400))
+        .mount(&server)
+        .await;
+    Mock::given(method("PROPFIND"))
+        .and(path("/contacts/safe/"))
+        .and(header("Depth", "1"))
+        .respond_with(ResponseTemplate::new(207).set_body_string(propfind_depth1))
+        .mount(&server)
+        .await;
+    Mock::given(method("REPORT"))
+        .and(path("/contacts/safe/"))
+        .and(header("Depth", "0"))
+        .and(body_string_contains("addressbook-multiget"))
+        .and(body_string_contains("/contacts/safe/good.vcf"))
+        .respond_with(ResponseTemplate::new(207).set_body_string(multiget_resp))
+        .mount(&server)
+        .await;
+
+    let safe_ep = test_endpoint(format!("{}/contacts/safe/", server.uri()));
+    let found = carddav::search_contacts(&safe_ep, None, 10, 1024)
+        .await
+        .expect("safe fallback");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].id, "good-1");
+
+    let recorded = server.received_requests().await.expect("received requests");
+    let multiget_reqs: Vec<String> = recorded
+        .iter()
+        .filter(|r| r.url.path() == "/contacts/safe/")
+        .map(|r| String::from_utf8_lossy(&r.body).into_owned())
+        .filter(|b| b.contains("addressbook-multiget"))
+        .collect();
+    assert_eq!(multiget_reqs.len(), 1);
+    assert!(!multiget_reqs[0].contains("169.254.169.254"));
+}
+
+#[tokio::test]
+async fn google_tasks_paginates_lists_and_sparse_filtered_items_and_clamps_max_results() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/tasks/v1/users/@me/lists"))
+        .and(query_param("maxResults", "100"))
+        .and(query_param_is_missing("pageToken"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "items": [{ "id": "list-1", "title": "Page 1 List" }],
+            "nextPageToken": "lists-p2"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/tasks/v1/users/@me/lists"))
+        .and(query_param("maxResults", "100"))
+        .and(query_param("pageToken", "lists-p2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "items": [{ "id": "list-2", "title": "Page 2 List" }]
+        })))
+        .mount(&server)
+        .await;
+
+    // Sparse page 1 (all filtered out by showCompleted=false) followed by active items on page 2.
+    Mock::given(method("GET"))
+        .and(path("/tasks/v1/lists/list-1/tasks"))
+        .and(query_param("maxResults", "100"))
+        .and(query_param("showCompleted", "false"))
+        .and(query_param_is_missing("pageToken"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "items": [],
+            "nextPageToken": "tasks-p2"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/tasks/v1/lists/list-1/tasks"))
+        .and(query_param("maxResults", "100"))
+        .and(query_param("showCompleted", "false"))
+        .and(query_param("pageToken", "tasks-p2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "items": [
+                { "id": "t-active-1", "title": "Active 1", "status": "needsAction" },
+                { "id": "t-active-2", "title": "Active 2", "status": "needsAction" }
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    let ep = test_endpoint(format!("{}/tasks/v1", server.uri()));
+    let lists = tasks::list_task_lists(&ep, true)
+        .await
+        .expect("paginated lists");
+    assert_eq!(lists.len(), 2);
+    assert_eq!(lists[1].id, "list-2");
+
+    // Passing limit=250 must still clamp maxResults=100 and paginate past empty page 1.
+    let items = tasks::list_tasks(&ep, true, Some("list-1"), false, 250, 1024)
+        .await
+        .expect("paginated tasks");
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].id, "t-active-1");
+    assert_eq!(items[1].id, "t-active-2");
+
+    // limit=0 returns immediately without sending an invalid maxResults=0 query.
+    let zero = tasks::list_tasks(&ep, true, Some("list-1"), false, 0, 1024)
+        .await
+        .expect("zero limit");
+    assert_eq!(zero.len(), 0);
+}
+
+#[tokio::test]
+async fn caldav_list_events_rejects_invalid_time_range_before_http() {
+    let ep = test_endpoint("https://dav.example.com/cal/primary/".into());
+    let same = caldav::list_events(
+        &ep,
+        Some("/cal/primary/"),
+        Some("2026-12-08"),
+        Some("2026-12-08"),
+        10,
+        1024,
+    )
+    .await;
+    assert!(same.is_err());
+
+    let overflow = caldav::list_events(
+        &ep,
+        Some("/cal/primary/"),
+        Some("9999-12-28"),
+        None,
+        10,
+        1024,
+    )
+    .await;
+    assert!(overflow.is_err());
+}
+
+#[tokio::test]
+async fn dav_redacts_json_escaped_creds_bounds_discovery_href_and_short_circuits_vtodo_zero_limit()
+{
+    let server = MockServer::start().await;
+
+    // 1. JSON-escaped `/` Basic credential (`bob:p?ssw0rd` -> `Ym9iOnA/c3N3MHJk`) and quoted auth.
+    Mock::given(method("PROPFIND"))
+        .and(path("/dav/escaped-err/"))
+        .respond_with(
+            ResponseTemplate::new(500)
+                .set_body_string(r#"{"Authorization":"Ym9iOnA\/c3N3MHJk","detail":"bad"}"#),
+        )
+        .mount(&server)
+        .await;
+
+    let basic_ep = HttpEndpoint {
+        base_url: format!("{}/dav/escaped-err/", server.uri()),
+        auth: AuthMethod::Password {
+            username: "bob".into(),
+            password: SecretString::new("p?ssw0rd"),
+        },
+    };
+    let err_msg = caldav::list_calendars(&basic_ep)
+        .await
+        .expect_err("500 must fail")
+        .to_string();
+    assert!(!err_msg.contains("Ym9iOnA"));
+    assert!(!err_msg.contains("c3N3MHJk"));
+
+    // 2. Malformed discovery `<href>` with invisible prompt-injection chars is sanitized and bounded.
+    let bad_href_xml = format!(
+        r#"<?xml version="1.0" encoding="utf-8"?>
+        <D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
+          <D:response>
+            <D:href>/dav/root/</D:href>
+            <D:propstat><D:prop>
+              <C:calendar-home-set><D:href>http://[::1]:badport/inj&#xE0049;&#x202E;{}</D:href></C:calendar-home-set>
+            </D:prop></D:propstat>
+          </D:response>
+        </D:multistatus>"#,
+        "z".repeat(400)
+    );
+    Mock::given(method("PROPFIND"))
+        .and(path("/dav/root/"))
+        .respond_with(ResponseTemplate::new(207).set_body_string(bad_href_xml))
+        .mount(&server)
+        .await;
+
+    let root_ep = test_endpoint(format!("{}/dav/root/", server.uri()));
+    let href_err = caldav::list_calendars(&root_ep)
+        .await
+        .expect_err("malformed calendar-home-set href must fail")
+        .to_string();
+    assert!(!href_err.contains('\u{E0049}'));
+    assert!(!href_err.contains('\u{202E}'));
+    assert!(href_err.len() < 256, "unexpectedly long error: {href_err}");
+
+    // 3. `list_vtodo_tasks` with `limit == 0` validates `calendar_id` and skips HTTP REPORT.
+    Mock::given(method("REPORT"))
+        .and(path("/dav/vtodo/"))
+        .respond_with(ResponseTemplate::new(207))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    let vtodo_ep = test_endpoint(format!("{}/dav/vtodo/", server.uri()));
+    let empty = caldav::list_vtodo_tasks(&vtodo_ep, "/dav/vtodo/", false, 0, 1024)
+        .await
+        .expect("limit 0 returns empty without REPORT");
+    assert_eq!(empty.len(), 0);
+    assert!(
+        caldav::list_vtodo_tasks(&vtodo_ep, "https://evil.example/cal/", false, 0, 1024)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn dav_xml_and_google_tasks_json_parse_errors_redact_secrets_and_bound_reflection() {
+    let server = MockServer::start().await;
+    let active_token = "ya29.a0ARrdaM-active-oauth-secret-token-98765";
+    let bearer_ep = |base_url: String| HttpEndpoint {
+        base_url,
+        auth: AuthMethod::OAuth2Bearer {
+            username: "alice@example.com".into(),
+            access_token: SecretString::new(active_token),
+        },
+    };
+
+    // 1. Malformed WebDAV HTTP 207 XML reflecting invisible chars + huge tag name.
+    let giant_xml = format!(
+        "<D:multistatus></evil_\u{E0049}\u{202E}\u{200B}\x1B[31m_{}>",
+        "m".repeat(64 * 1024)
+    );
+    Mock::given(method("PROPFIND"))
+        .and(path("/dav/giant-xml/"))
+        .respond_with(ResponseTemplate::new(207).set_body_string(giant_xml))
+        .mount(&server)
+        .await;
+    let xml_err = caldav::list_calendars(&bearer_ep(format!("{}/dav/giant-xml/", server.uri())))
+        .await
+        .expect_err("malformed giant XML must fail")
+        .to_string();
+    assert!(!xml_err.contains('\u{E0049}'));
+    assert!(!xml_err.contains('\u{202E}'));
+    assert!(!xml_err.contains('\u{200B}'));
+    assert!(!xml_err.contains('\x1B'));
+    assert!(!xml_err.contains('\n'));
+    assert!(xml_err.len() < 400, "XML error too long: {xml_err}");
+
+    // 2. Malformed WebDAV HTTP 207 XML echoing active OAuth2 token inside an unmatched tag.
+    let secret_xml = format!("<D:multistatus></leaked_{active_token}>");
+    Mock::given(method("PROPFIND"))
+        .and(path("/dav/secret-xml/"))
+        .respond_with(ResponseTemplate::new(207).set_body_string(secret_xml))
+        .mount(&server)
+        .await;
+    let secret_xml_err =
+        caldav::list_calendars(&bearer_ep(format!("{}/dav/secret-xml/", server.uri())))
+            .await
+            .expect_err("malformed secret XML must fail")
+            .to_string();
+    assert!(
+        !secret_xml_err.contains("ya29"),
+        "leaked token in XML error: {secret_xml_err}"
+    );
+    assert!(secret_xml_err.contains("[response body redacted]"));
+
+    // 3. HTTP 200 Google Tasks list JSON reflecting active OAuth2 token in unexpected string field.
+    Mock::given(method("GET"))
+        .and(path("/tasks/secret/users/@me/lists"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "items": format!("Upstream rejected Authorization: Bearer {active_token}")
+        })))
+        .mount(&server)
+        .await;
+    let list_secret_err =
+        tasks::list_task_lists(&bearer_ep(format!("{}/tasks/secret", server.uri())), true)
+            .await
+            .expect_err("unexpected string for items must fail")
+            .to_string();
+    assert!(
+        !list_secret_err.contains("ya29"),
+        "leaked token in Google Tasks list JSON error: {list_secret_err}"
+    );
+    assert!(list_secret_err.contains("[response body redacted]"));
+
+    // 4. HTTP 200 Google Tasks items JSON reflecting unrelated Authorization header + oversized payload.
+    Mock::given(method("GET"))
+        .and(path("/tasks/big/lists/list-1/tasks"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "items": format!(
+                "Authorization: Bearer foreign-tok-555; {}",
+                "p".repeat(64 * 1024)
+            )
+        })))
+        .mount(&server)
+        .await;
+    let items_err = tasks::list_tasks(
+        &bearer_ep(format!("{}/tasks/big", server.uri())),
+        true,
+        Some("list-1"),
+        false,
+        10,
+        1024,
+    )
+    .await
+    .expect_err("unexpected string for tasks items must fail")
+    .to_string();
+    assert!(
+        !items_err.contains("foreign-tok-555"),
+        "failed to scrub generic Authorization header: {items_err}"
+    );
+    assert!(!items_err.contains('\n'));
+    assert!(items_err.len() < 400, "JSON error too long: {items_err}");
 }

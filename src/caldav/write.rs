@@ -60,7 +60,7 @@ pub async fn create_event(
         .map_err(|err| FolioError::Protocol(format!("CalDAV PUT event failed: {err}")))?;
 
     if !resp.status().is_success() {
-        return Err(read_http_error("CalDAV PUT event", resp).await);
+        return Err(read_http_error("CalDAV PUT event", &endpoint.auth, resp).await);
     }
 
     Ok(event)
@@ -85,7 +85,7 @@ pub async fn delete_event(
 
     let status = resp.status();
     if !status.is_success() && status.as_u16() != 204 {
-        return Err(read_http_error("CalDAV DELETE event", resp).await);
+        return Err(read_http_error("CalDAV DELETE event", &endpoint.auth, resp).await);
     }
 
     Ok(safe_uid)

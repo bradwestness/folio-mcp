@@ -12,12 +12,12 @@ use crate::caldav::ics::unfold_ical_lines;
 use crate::caldav::parse_query_datetime;
 use crate::caldav::write::{escape_ical_text, validate_resource_uid};
 use crate::error::{FolioError, Result};
-use crate::model::{HttpEndpoint, TaskItem};
+use crate::model::{AuthMethod, HttpEndpoint, TaskItem};
 use crate::sanitize::sanitize_text;
 use crate::tasks::list_task_lists;
 use crate::webdav::{
     MAX_RESOURCE_RESPONSE_BYTES, append_path_segments, apply_auth, build_http_client,
-    read_bounded_text, read_http_error, resolve_href, validate_path_segment,
+    read_bounded_text, read_http_error, redact_parse_error, resolve_href, validate_path_segment,
 };
 
 /// Input payload for creating a task.
@@ -179,7 +179,7 @@ async fn create_google_task(
         .await
         .map_err(|err| FolioError::Protocol(format!("Google Tasks POST failed: {err}")))?;
 
-    parse_google_task_response(resp, list_id).await
+    parse_google_task_response(&endpoint.auth, resp, list_id).await
 }
 
 async fn complete_google_task(
@@ -206,16 +206,22 @@ async fn complete_google_task(
         .await
         .map_err(|err| FolioError::Protocol(format!("Google Tasks PATCH failed: {err}")))?;
 
-    parse_google_task_response(resp, list_id).await
+    parse_google_task_response(&endpoint.auth, resp, list_id).await
 }
 
-async fn parse_google_task_response(resp: reqwest::Response, list_id: &str) -> Result<TaskItem> {
+async fn parse_google_task_response(
+    auth: &AuthMethod,
+    resp: reqwest::Response,
+    list_id: &str,
+) -> Result<TaskItem> {
     if !resp.status().is_success() {
-        return Err(read_http_error("Google Tasks write", resp).await);
+        return Err(read_http_error("Google Tasks write", auth, resp).await);
     }
     let body = read_bounded_text(resp, MAX_RESOURCE_RESPONSE_BYTES, "Google Tasks").await?;
-    let parsed: GoogleTaskResponse = serde_json::from_str(&body)
-        .map_err(|err| FolioError::Parse(format!("invalid Google Task JSON: {err}")))?;
+    let parsed: GoogleTaskResponse = serde_json::from_str(&body).map_err(|err| {
+        let detail = redact_parse_error(&err.to_string(), auth);
+        FolioError::Parse(format!("invalid Google Task JSON: {detail}"))
+    })?;
 
     Ok(TaskItem {
         id: parsed.id,
@@ -277,7 +283,7 @@ async fn create_caldav_vtodo(
         .map_err(|err| FolioError::Protocol(format!("CalDAV PUT VTODO failed: {err}")))?;
 
     if !resp.status().is_success() {
-        return Err(read_http_error("CalDAV PUT VTODO", resp).await);
+        return Err(read_http_error("CalDAV PUT VTODO", &endpoint.auth, resp).await);
     }
 
     Ok(TaskItem {
@@ -307,7 +313,7 @@ async fn complete_caldav_vtodo(
         .await
         .map_err(|err| FolioError::Protocol(format!("CalDAV GET VTODO failed: {err}")))?;
     if !get_resp.status().is_success() {
-        return Err(read_http_error("CalDAV GET VTODO", get_resp).await);
+        return Err(read_http_error("CalDAV GET VTODO", &endpoint.auth, get_resp).await);
     }
     let etag = get_resp
         .headers()
@@ -334,7 +340,7 @@ async fn complete_caldav_vtodo(
             FolioError::Protocol(format!("CalDAV PUT completed VTODO failed: {err}"))
         })?;
     if !put_resp.status().is_success() {
-        return Err(read_http_error("CalDAV PUT completed VTODO", put_resp).await);
+        return Err(read_http_error("CalDAV PUT completed VTODO", &endpoint.auth, put_resp).await);
     }
 
     Ok(parsed_item.unwrap_or(TaskItem {

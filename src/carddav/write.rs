@@ -51,7 +51,7 @@ pub async fn create_contact(endpoint: &HttpEndpoint, input: &NewContact) -> Resu
         .map_err(|err| FolioError::Protocol(format!("CardDAV PUT contact failed: {err}")))?;
 
     if !resp.status().is_success() {
-        return Err(read_http_error("CardDAV PUT contact", resp).await);
+        return Err(read_http_error("CardDAV PUT contact", &endpoint.auth, resp).await);
     }
 
     Ok(record)
