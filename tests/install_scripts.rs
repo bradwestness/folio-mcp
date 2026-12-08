@@ -132,6 +132,518 @@ fn release_workflow_validates_and_checks_out_exact_tag() {
     );
 }
 
+const ALLOWED_TOP_LEVEL_WORKFLOW_KEYS: &[&str] = &[
+    "name",
+    "run-name",
+    "on",
+    "permissions",
+    "env",
+    "defaults",
+    "concurrency",
+    "jobs",
+];
+
+fn strip_yaml_inline_comment(text: &str) -> &str {
+    let bytes = text.as_bytes();
+    for (idx, &byte) in bytes.iter().enumerate() {
+        if byte == b'#' && (idx == 0 || bytes[idx - 1].is_ascii_whitespace()) {
+            return text[..idx].trim_end();
+        }
+    }
+    text.trim_end()
+}
+
+fn is_yaml_mapping_key(trimmed: &str) -> bool {
+    let Some((key, rest)) = trimmed.split_once(':') else {
+        return false;
+    };
+    !key.is_empty()
+        && (key.as_bytes()[0].is_ascii_alphabetic() || key.as_bytes()[0] == b'_')
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        && (rest.is_empty() || rest.as_bytes()[0].is_ascii_whitespace())
+}
+
+fn is_valid_yaml_structural_line(trimmed: &str) -> bool {
+    trimmed.starts_with('#')
+        || trimmed == "-"
+        || trimmed.starts_with("- ")
+        || is_yaml_mapping_key(trimmed)
+}
+
+fn is_yaml_block_scalar_header(value: &str) -> bool {
+    let indicator = strip_yaml_inline_comment(value).trim();
+    let Some(rest) = indicator
+        .strip_prefix('|')
+        .or_else(|| indicator.strip_prefix('>'))
+    else {
+        return false;
+    };
+    rest.bytes().all(|b| matches!(b, b'-' | b'+' | b'1'..=b'9'))
+}
+
+fn parse_run_step_line(indent: usize, trimmed: &str) -> Option<(usize, &str)> {
+    if let Some(rest) = trimmed.strip_prefix("run:") {
+        if rest.is_empty() || rest.as_bytes()[0].is_ascii_whitespace() {
+            return Some((indent, rest.trim()));
+        }
+    } else if let Some(after_dash) = trimmed.strip_prefix("- ") {
+        let after_ws = after_dash.trim_start();
+        if let Some(rest) = after_ws.strip_prefix("run:")
+            && (rest.is_empty() || rest.as_bytes()[0].is_ascii_whitespace())
+        {
+            let key_indent = indent + 2 + (after_dash.len() - after_ws.len());
+            return Some((key_indent, rest.trim()));
+        }
+    }
+    None
+}
+
+struct ActiveRunBlock {
+    key_indent: usize,
+    content_indent: Option<usize>,
+    start_line: usize,
+}
+
+fn validate_top_level_key(line_num: usize, trimmed: &str) -> Result<(), String> {
+    let Some((key, rest)) = trimmed.split_once(':') else {
+        return Err(format!(
+            "line {line_num}: unexpected unindented top-level content `{trimmed}`"
+        ));
+    };
+    if !(rest.is_empty() || rest.as_bytes()[0].is_ascii_whitespace())
+        || !ALLOWED_TOP_LEVEL_WORKFLOW_KEYS.contains(&key)
+    {
+        return Err(format!(
+            "line {line_num}: invalid top-level workflow key `{trimmed}`"
+        ));
+    }
+    Ok(())
+}
+
+fn validate_workflow_run_blocks_and_structure(workflow: &str) -> Result<(), String> {
+    let mut active_run: Option<ActiveRunBlock> = None;
+
+    for (idx, line) in workflow.lines().enumerate() {
+        let line_num = idx + 1;
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+
+        if trimmed.is_empty() {
+            continue;
+        }
+
+        if let Some(block) = active_run.as_mut() {
+            match block.content_indent {
+                None => {
+                    if indent <= block.key_indent {
+                        return Err(format!(
+                            "line {}: empty or unindented `run:` block scalar before line {line_num}: `{trimmed}`",
+                            block.start_line
+                        ));
+                    }
+                    block.content_indent = Some(indent);
+                    if line.contains("${{") {
+                        return Err(format!(
+                            "line {line_num}: GitHub Actions expression interpolation is forbidden inside `run:` blocks: `{trimmed}`"
+                        ));
+                    }
+                    continue;
+                }
+                Some(content_indent) => {
+                    if indent >= content_indent {
+                        if line.contains("${{") {
+                            return Err(format!(
+                                "line {line_num}: GitHub Actions expression interpolation is forbidden inside `run:` blocks: `{trimmed}`"
+                            ));
+                        }
+                        continue;
+                    }
+                    if indent > block.key_indent {
+                        return Err(format!(
+                            "line {line_num}: line dedented below `run:` block scalar indent ({indent} < {content_indent}) breaks YAML: `{trimmed}`"
+                        ));
+                    }
+                    if !is_valid_yaml_structural_line(trimmed) {
+                        return Err(format!(
+                            "line {line_num}: unindented non-YAML token terminates `run:` block scalar and breaks YAML: `{trimmed}`"
+                        ));
+                    }
+                    active_run = None;
+                }
+            }
+        }
+
+        if indent == 0 && !trimmed.starts_with('#') {
+            validate_top_level_key(line_num, trimmed)?;
+        }
+
+        if let Some((key_indent, value)) = parse_run_step_line(indent, trimmed) {
+            if is_yaml_block_scalar_header(value) {
+                active_run = Some(ActiveRunBlock {
+                    key_indent,
+                    content_indent: None,
+                    start_line: line_num,
+                });
+            } else if value.contains("${{") {
+                return Err(format!(
+                    "line {line_num}: GitHub Actions expression interpolation is forbidden in inline `run:` command: `{trimmed}`"
+                ));
+            }
+        }
+    }
+
+    if let Some(block) = active_run
+        && block.content_indent.is_none()
+    {
+        return Err(format!(
+            "line {}: `run:` block scalar has no body lines",
+            block.start_line
+        ));
+    }
+
+    Ok(())
+}
+
+struct TopLevelSection<'a> {
+    inline_value: Option<&'a str>,
+    body: Vec<(usize, &'a str)>,
+}
+
+fn extract_top_level_section<'a>(
+    workflow: &'a str,
+    target_key: &str,
+) -> Result<TopLevelSection<'a>, String> {
+    let mut found = false;
+    let mut in_section = false;
+    let mut inline_value: Option<&'a str> = None;
+    let mut body = Vec::new();
+
+    for line in workflow.lines() {
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if indent == 0 {
+            if let Some((key, rest)) = trimmed.split_once(':')
+                && key == target_key
+                && (rest.is_empty() || rest.as_bytes()[0].is_ascii_whitespace())
+            {
+                if found {
+                    return Err(format!("duplicate top-level `{target_key}:` section"));
+                }
+                found = true;
+                in_section = true;
+                let value = strip_yaml_inline_comment(rest).trim();
+                inline_value = (!value.is_empty()).then_some(value);
+                continue;
+            }
+            in_section = false;
+            continue;
+        }
+        if in_section {
+            body.push((indent, strip_yaml_inline_comment(trimmed)));
+        }
+    }
+
+    if !found {
+        return Err(format!("missing top-level `{target_key}:` section"));
+    }
+    Ok(TopLevelSection { inline_value, body })
+}
+
+fn validate_workflow_triggers(workflow: &str) -> Result<(), String> {
+    let section = extract_top_level_section(workflow, "on")?;
+    if let Some(inline_val) = section.inline_value {
+        if inline_val == "workflow_dispatch" && section.body.is_empty() {
+            return Ok(());
+        }
+        return Err(format!(
+            "`on:` must declare only `workflow_dispatch`, found inline `{inline_val}`"
+        ));
+    }
+
+    let Some(trigger_indent) = section.body.iter().map(|(indent, _)| *indent).min() else {
+        return Err("`on:` section must declare `workflow_dispatch:`".to_string());
+    };
+    let direct_triggers: Vec<&str> = section
+        .body
+        .iter()
+        .filter(|(indent, _)| *indent == trigger_indent)
+        .map(|(_, line)| *line)
+        .collect();
+    if direct_triggers.is_empty() {
+        return Err("`on:` section has no triggers".to_string());
+    }
+    for trigger in direct_triggers {
+        let Some((key, rest)) = trigger.split_once(':') else {
+            return Err(format!("unexpected trigger entry under `on:`: `{trigger}`"));
+        };
+        if key != "workflow_dispatch"
+            || !(rest.is_empty() || rest.as_bytes()[0].is_ascii_whitespace())
+        {
+            return Err(format!(
+                "workflow must be dispatch-only (only `workflow_dispatch:` allowed under `on:`), found `{trigger}`"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_workflow_permissions(workflow: &str) -> Result<(), String> {
+    let section = extract_top_level_section(workflow, "permissions")?;
+    if let Some(inline_val) = section.inline_value {
+        return Err(format!(
+            "top-level `permissions:` must be an explicit mapping with `contents: read`, found `{inline_val}`"
+        ));
+    }
+    if section.body.len() != 1 || section.body[0].1.trim() != "contents: read" {
+        return Err(format!(
+            "top-level `permissions:` must grant only `contents: read`, found {:?}",
+            section
+                .body
+                .iter()
+                .map(|(_, line)| *line)
+                .collect::<Vec<_>>()
+        ));
+    }
+
+    // Reject any job-level `permissions:` block granting write access (outside `run:` bodies).
+    let mut run_key_indent: Option<usize> = None;
+    let mut run_content_indent: Option<usize> = None;
+    let mut perm_block_indent: Option<usize> = None;
+
+    for (idx, line) in workflow.lines().enumerate() {
+        let line_num = idx + 1;
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(key_indent) = run_key_indent {
+            let content_indent = *run_content_indent.get_or_insert(indent);
+            if indent >= content_indent {
+                continue;
+            }
+            if indent <= key_indent {
+                run_key_indent = None;
+                run_content_indent = None;
+            }
+        }
+        if trimmed.starts_with('#') {
+            continue;
+        }
+        if let Some((key_indent, value)) = parse_run_step_line(indent, trimmed) {
+            if is_yaml_block_scalar_header(value) {
+                run_key_indent = Some(key_indent);
+                run_content_indent = None;
+            }
+            perm_block_indent = None;
+            continue;
+        }
+
+        let cleaned = strip_yaml_inline_comment(trimmed);
+        if let Some(p_indent) = perm_block_indent {
+            if indent <= p_indent {
+                perm_block_indent = None;
+            } else {
+                let value = cleaned.split_once(':').map_or(cleaned, |(_, v)| v.trim());
+                if value == "write" || value == "write-all" {
+                    return Err(format!(
+                        "line {line_num}: workflow `permissions:` must not grant write access: `{cleaned}`"
+                    ));
+                }
+                continue;
+            }
+        }
+        if let Some(rest) = cleaned.strip_prefix("permissions:")
+            && (rest.is_empty() || rest.as_bytes()[0].is_ascii_whitespace())
+        {
+            let value = rest.trim();
+            if value.contains("write") {
+                return Err(format!(
+                    "line {line_num}: workflow `permissions:` must not grant write access: `{cleaned}`"
+                ));
+            }
+            perm_block_indent = Some(indent);
+        }
+    }
+
+    Ok(())
+}
+
+fn validate_dispatch_only_workflow(workflow: &str) -> Result<(), String> {
+    let normalized = workflow.replace("\r\n", "\n");
+    validate_workflow_run_blocks_and_structure(&normalized)?;
+    validate_workflow_triggers(&normalized)?;
+    validate_workflow_permissions(&normalized)?;
+    Ok(())
+}
+
+#[test]
+fn test_install_scripts_workflow_is_dispatch_only_and_injection_safe() {
+    let workflow =
+        fs::read_to_string(repo_root().join(".github/workflows/test-install-scripts.yml"))
+            .expect("read .github/workflows/test-install-scripts.yml")
+            .replace("\r\n", "\n");
+
+    if let Err(err) = validate_dispatch_only_workflow(&workflow) {
+        panic!("test-install-scripts.yml failed workflow security/YAML validation: {err}");
+    }
+    assert!(
+        workflow.contains("actions/checkout@v7"),
+        "test-install-scripts.yml should use Node 24-native actions/checkout@v7"
+    );
+    assert!(
+        workflow.contains("Already up to date:")
+            && workflow.contains("--force")
+            && workflow.contains("-Force"),
+        "test-install-scripts.yml should cover already-up-to-date and --force/-Force paths"
+    );
+    assert!(
+        workflow.contains("$installParams = @{")
+            && workflow.contains(r"& .\scripts\install.ps1 @installParams")
+            && !workflow.contains(r"& .\scripts\install.ps1 @argsList"),
+        "test-install-scripts.yml must use hashtable splatting (not array splatting) when passing named/switch parameters to scripts\\install.ps1"
+    );
+}
+
+const SAMPLE_DISPATCH_WORKFLOW: &str = "\
+name: Sample
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        type: string
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Safe step
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          $check = @'
+            Write-Host 'ok'
+          '@
+          Write-Host $env:RELEASE_VERSION
+";
+
+#[test]
+fn workflow_validator_rejects_broken_yaml_and_injection() {
+    assert!(
+        validate_dispatch_only_workflow(SAMPLE_DISPATCH_WORKFLOW).is_ok(),
+        "valid dispatch-only workflow with properly indented PowerShell here-string should pass"
+    );
+
+    // 1. Column-0 `'@` (WF-001) and partially dedented `'@` break YAML block scalars.
+    for (label, replacement) in [
+        ("column-0 `'@`", "'@"),
+        ("partially dedented `'@`", "         '@"),
+        ("`'@` at `run:` indent", "        '@"),
+    ] {
+        let broken = SAMPLE_DISPATCH_WORKFLOW.replace("          '@", replacement);
+        assert!(
+            validate_dispatch_only_workflow(&broken).is_err(),
+            "{label} inside `run: |` must be rejected"
+        );
+    }
+
+    // 2. Lines AFTER an indented `'@` must still be scanned for expression injection.
+    let post_herestring_injection = SAMPLE_DISPATCH_WORKFLOW.replace(
+        "Write-Host $env:RELEASE_VERSION",
+        "Write-Host ${{ inputs.release_version }}",
+    );
+    assert!(
+        validate_dispatch_only_workflow(&post_herestring_injection).is_err(),
+        "expression interpolation after here-string terminator inside `run: |` must be rejected"
+    );
+
+    // 3. Expression injection variants inside `run:` and `- run:` blocks (including comments).
+    for expr in [
+        "${{ inputs.release_version }}",
+        "${{inputs.release_version}}",
+        "${{  inputs.release_version  }}",
+        "${{ github.event.inputs.release_version }}",
+        "${{ secrets.GITHUB_TOKEN }}",
+        "# ${{ inputs.release_version }}",
+    ] {
+        let injected = SAMPLE_DISPATCH_WORKFLOW.replace("Write-Host $env:RELEASE_VERSION", expr);
+        assert!(
+            validate_dispatch_only_workflow(&injected).is_err(),
+            "expression `{expr}` inside `run: |` must be rejected"
+        );
+        let dash_run_inline = format!("{SAMPLE_DISPATCH_WORKFLOW}      - run: echo {expr}\n");
+        assert!(
+            validate_dispatch_only_workflow(&dash_run_inline).is_err(),
+            "expression `{expr}` in inline `- run:` must be rejected"
+        );
+        let dash_run_block =
+            format!("{SAMPLE_DISPATCH_WORKFLOW}      - run: |\n          echo {expr}\n");
+        assert!(
+            validate_dispatch_only_workflow(&dash_run_block).is_err(),
+            "expression `{expr}` in `- run: |` block must be rejected"
+        );
+    }
+}
+
+#[test]
+fn workflow_validator_rejects_escalated_permissions_and_extra_triggers() {
+    // 1. Missing or escalated permissions.
+    let missing_perms = SAMPLE_DISPATCH_WORKFLOW.replace("permissions:\n  contents: read\n", "");
+    assert!(
+        validate_dispatch_only_workflow(&missing_perms).is_err(),
+        "missing top-level `permissions:` block must be rejected"
+    );
+    let write_perms = SAMPLE_DISPATCH_WORKFLOW.replace("contents: read", "contents: write");
+    assert!(
+        validate_dispatch_only_workflow(&write_perms).is_err(),
+        "`contents: write` must be rejected"
+    );
+    let write_all = SAMPLE_DISPATCH_WORKFLOW
+        .replace("permissions:\n  contents: read", "permissions: write-all");
+    assert!(
+        validate_dispatch_only_workflow(&write_all).is_err(),
+        "`permissions: write-all` must be rejected"
+    );
+    let job_write_perms = SAMPLE_DISPATCH_WORKFLOW.replace(
+        "    runs-on: ubuntu-24.04",
+        "    permissions:\n      contents: write\n    runs-on: ubuntu-24.04",
+    );
+    assert!(
+        validate_dispatch_only_workflow(&job_write_perms).is_err(),
+        "job-level write permissions must be rejected"
+    );
+
+    // 2. Extra or inline non-dispatch triggers.
+    for extra in [
+        "  push:\n",
+        "  pull_request:\n",
+        "  pull_request_target:\n",
+        "  schedule:\n    - cron: '0 0 * * *'\n",
+        "  workflow_call:\n",
+        "  workflow_run:\n",
+    ] {
+        let with_extra = SAMPLE_DISPATCH_WORKFLOW.replace("on:\n", &format!("on:\n{extra}"));
+        assert!(
+            validate_dispatch_only_workflow(&with_extra).is_err(),
+            "extra trigger `{extra}` must be rejected"
+        );
+    }
+    let inline_array_trigger = SAMPLE_DISPATCH_WORKFLOW.replace(
+        "on:\n  workflow_dispatch:\n    inputs:\n      release_version:\n        type: string",
+        "on: [workflow_dispatch, push]",
+    );
+    assert!(
+        validate_dispatch_only_workflow(&inline_array_trigger).is_err(),
+        "inline array `on: [workflow_dispatch, push]` must be rejected"
+    );
+}
+
 #[cfg(unix)]
 mod unix_install_sh_tests {
     use std::fmt::Write as _;

@@ -1,0 +1,504 @@
+name: Test Install Scripts
+
+on:
+  workflow_dispatch:
+    inputs:
+      install_mode:
+        description: "Install path to exercise (prebuilt = tagged release binaries + in-place upgrade, from_source = cargo --from-source, or all)"
+        required: true
+        type: choice
+        default: prebuilt
+        options:
+          - prebuilt
+          - from_source
+          - all
+      release_version:
+        description: "Optional target tagged release (e.g. v0.2.1; empty = auto-detect latest release)"
+        required: false
+        type: string
+        default: ""
+      upgrade_from_version:
+        description: "Older tagged release to install first for testing in-place upgrade (e.g. v0.1.0)"
+        required: false
+        type: string
+        default: "v0.1.0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-install-scripts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unix-install:
+    name: Install Script (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux x86_64
+            os: ubuntu-24.04
+            expected_target: x86_64-unknown-linux-gnu
+          - label: Linux aarch64
+            os: ubuntu-24.04-arm
+            expected_target: aarch64-unknown-linux-gnu
+          - label: macOS aarch64
+            os: macos-latest
+            expected_target: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: ${{ inputs.install_mode != 'prebuilt' }}
+
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ inputs.install_mode != 'prebuilt' }}
+        with:
+          key: install-scripts-${{ matrix.expected_target }}
+
+      - name: Lint, syntax-check, and validate guards on scripts/install.sh
+        shell: bash
+        env:
+          EXPECTED_TARGET: ${{ matrix.expected_target }}
+        run: |
+          set -euo pipefail
+          /bin/bash -n scripts/install.sh
+          if command -v shellcheck >/dev/null 2>&1; then
+            shellcheck scripts/install.sh
+          fi
+          /bin/bash scripts/install.sh --help | grep -q "Usage:"
+
+          detected="$(/bin/bash -c 'set -euo pipefail; source scripts/install.sh; detect_target')"
+          echo "Detected target: ${detected} (expected: ${EXPECTED_TARGET})"
+          test "${detected}" = "${EXPECTED_TARGET}"
+
+          if /bin/bash scripts/install.sh --version "../evil" --no-doctor >/dev/null 2>&1; then
+            echo "ERROR: Expected --version '../evil' to be rejected" >&2
+            exit 1
+          fi
+          if /bin/bash scripts/install.sh --bogus-flag >/dev/null 2>&1; then
+            echo "ERROR: Expected --bogus-flag to be rejected" >&2
+            exit 1
+          fi
+
+      - name: Run Unix prebuilt install, in-place upgrade, and idempotency E2E
+        if: ${{ inputs.install_mode == 'prebuilt' || inputs.install_mode == 'all' }}
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+          UPGRADE_FROM_VERSION: ${{ inputs.upgrade_from_version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          strip_cargo_from_path() {
+            local clean=""
+            local dir
+            IFS=':' read -ra parts <<< "${PATH}"
+            for dir in "${parts[@]}"; do
+              if [[ -n "${dir}" && ! -x "${dir}/cargo" ]]; then
+                clean="${clean:+${clean}:}${dir}"
+              fi
+            done
+            printf '%s' "${clean}"
+          }
+
+          SCRIPT_COPY="${RUNNER_TEMP}/install.sh"
+          RUN_DIR="${RUNNER_TEMP}/prebuilt-run"
+          BIN_DIR="${RUNNER_TEMP}/prebuilt-bin"
+          cp scripts/install.sh "${SCRIPT_COPY}"
+          rm -rf "${RUN_DIR}" "${BIN_DIR}"
+          mkdir -p "${RUN_DIR}" "${BIN_DIR}"
+
+          if [[ -n "${RELEASE_VERSION}" ]]; then
+            TARGET_TAG="${RELEASE_VERSION}"
+          else
+            TARGET_TAG="$(/bin/bash -c 'set -euo pipefail; source "$1"; resolve_latest_tag' _ "${SCRIPT_COPY}")"
+          fi
+          UPGRADE_FROM="${UPGRADE_FROM_VERSION:-v0.1.0}"
+
+          tag_re='^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$'
+          if [[ ! "${TARGET_TAG}" =~ $tag_re ]]; then
+            echo "ERROR: Invalid target tag '${TARGET_TAG}'" >&2
+            exit 1
+          fi
+          if [[ ! "${UPGRADE_FROM}" =~ $tag_re ]]; then
+            echo "ERROR: Invalid upgrade_from_version '${UPGRADE_FROM}'" >&2
+            exit 1
+          fi
+
+          NO_CARGO_PATH="$(strip_cargo_from_path)"
+          BIN_PATH="${BIN_DIR}/folio-mcp"
+          echo "Target tag: ${TARGET_TAG}; baseline tag: ${UPGRADE_FROM}"
+
+          echo "::group::Phase 1 - Fresh piped install of ${UPGRADE_FROM} (zero-Rust PATH)"
+          LOG1="${RUNNER_TEMP}/phase1-fresh.log"
+          (
+            cd "${RUN_DIR}"
+            env PATH="${NO_CARGO_PATH}" /bin/bash -s -- --bin-dir "${BIN_DIR}" --version "${UPGRADE_FROM}" --no-doctor < "${SCRIPT_COPY}"
+          ) 2>&1 | tee "${LOG1}"
+          test -x "${BIN_PATH}"
+          VER1="$("${BIN_PATH}" --version)"
+          echo "Installed version: ${VER1}"
+          test "${VER1}" = "folio-mcp ${UPGRADE_FROM#v}"
+          grep -Fq "SHA-256 verified:" "${LOG1}"
+          grep -Fq "Installed: ${BIN_PATH}" "${LOG1}"
+          grep -Fq "mcpServers" "${LOG1}"
+          echo "::endgroup::"
+
+          if [[ "${UPGRADE_FROM}" != "${TARGET_TAG}" ]]; then
+            echo "::group::Phase 2 - In-place upgrade ${UPGRADE_FROM} -> ${TARGET_TAG} (zero-Rust PATH)"
+            LOG2="${RUNNER_TEMP}/phase2-upgrade.log"
+            UPGRADE_ARGS=(--no-doctor)
+            if [[ -n "${RELEASE_VERSION}" ]]; then
+              UPGRADE_ARGS+=(--version "${TARGET_TAG}")
+            fi
+            (
+              cd "${RUN_DIR}"
+              env PATH="${NO_CARGO_PATH}" FOLIO_MCP_BIN_DIR="${BIN_DIR}" /bin/bash -s -- "${UPGRADE_ARGS[@]}" < "${SCRIPT_COPY}"
+            ) 2>&1 | tee "${LOG2}"
+            VER2="$("${BIN_PATH}" --version)"
+            echo "Upgraded version: ${VER2}"
+            test "${VER2}" = "folio-mcp ${TARGET_TAG#v}"
+            grep -Fq "Updating folio-mcp: ${UPGRADE_FROM} -> ${TARGET_TAG}" "${LOG2}"
+            grep -Fq "SHA-256 verified:" "${LOG2}"
+            grep -Fq "Updated: ${BIN_PATH}" "${LOG2}"
+            if grep -Fq "mcpServers" "${LOG2}"; then
+              echo "ERROR: In-place upgrade should not re-print first-time MCP config snippet" >&2
+              exit 1
+            fi
+            echo "::endgroup::"
+          fi
+
+          echo "::group::Phase 3 - Idempotent already-up-to-date re-run"
+          LOG3="${RUNNER_TEMP}/phase3-up-to-date.log"
+          if [[ -n "${RELEASE_VERSION}" ]]; then
+            (
+              cd "${RUN_DIR}"
+              env PATH="${NO_CARGO_PATH}" FOLIO_MCP_BIN_DIR="${BIN_DIR}" /bin/bash -s -- --version "${TARGET_TAG}" < "${SCRIPT_COPY}"
+            ) 2>&1 | tee "${LOG3}"
+          else
+            # Exercise the exact zero-arg `curl ... | bash` invocation.
+            (
+              cd "${RUN_DIR}"
+              env PATH="${NO_CARGO_PATH}" FOLIO_MCP_BIN_DIR="${BIN_DIR}" /bin/bash < "${SCRIPT_COPY}"
+            ) 2>&1 | tee "${LOG3}"
+          fi
+          grep -Fq "Already up to date: ${BIN_PATH} (${TARGET_TAG})" "${LOG3}"
+          if grep -Fq "Downloading " "${LOG3}"; then
+            echo "ERROR: Already-up-to-date run must not download release archive" >&2
+            exit 1
+          fi
+          if grep -Fq "mcpServers" "${LOG3}"; then
+            echo "ERROR: Already-up-to-date run should not print first-time MCP config snippet" >&2
+            exit 1
+          fi
+          echo "::endgroup::"
+
+          echo "::group::Phase 4 - Forced reinstall (--force) and doctor check"
+          LOG4="${RUNNER_TEMP}/phase4-force.log"
+          FORCE_ARGS=(--bin-dir "${BIN_DIR}" --force --no-doctor)
+          if [[ -n "${RELEASE_VERSION}" ]]; then
+            FORCE_ARGS+=(--version "${TARGET_TAG}")
+          fi
+          (
+            cd "${RUN_DIR}"
+            env PATH="${NO_CARGO_PATH}" /bin/bash -s -- "${FORCE_ARGS[@]}" < "${SCRIPT_COPY}"
+          ) 2>&1 | tee "${LOG4}"
+          grep -Fq "Reinstalling folio-mcp (${TARGET_TAG})" "${LOG4}"
+          grep -Fq "SHA-256 verified:" "${LOG4}"
+          grep -Fq "Reinstalled: ${BIN_PATH}" "${LOG4}"
+          VER4="$("${BIN_PATH}" --version)"
+          test "${VER4}" = "folio-mcp ${TARGET_TAG#v}"
+
+          "${BIN_PATH}" doctor
+          if [[ -n "$(ls -A "${RUN_DIR}")" ]]; then
+            echo "ERROR: Installer left files in working directory ${RUN_DIR}:" >&2
+            ls -la "${RUN_DIR}" >&2
+            exit 1
+          fi
+          if find "${BIN_DIR}" -maxdepth 1 -name '.folio-mcp.tmp.*' | grep -q .; then
+            echo "ERROR: Installer left temporary staged binary in ${BIN_DIR}" >&2
+            ls -la "${BIN_DIR}" >&2
+            exit 1
+          fi
+          echo "::endgroup::"
+
+      - name: Run Unix --from-source E2E
+        if: ${{ inputs.install_mode == 'from_source' || inputs.install_mode == 'all' }}
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          set -euo pipefail
+          SRC_BIN_DIR="${RUNNER_TEMP}/source-bin"
+          rm -rf "${SRC_BIN_DIR}"
+          mkdir -p "${SRC_BIN_DIR}"
+          ARGS=(--from-source --bin-dir "${SRC_BIN_DIR}" --no-doctor)
+          if [[ -n "${RELEASE_VERSION}" ]]; then
+            ARGS+=(--version "${RELEASE_VERSION}")
+          fi
+          /bin/bash -s -- "${ARGS[@]}" < scripts/install.sh
+          test -x "${SRC_BIN_DIR}/folio-mcp"
+          "${SRC_BIN_DIR}/folio-mcp" --version
+          "${SRC_BIN_DIR}/folio-mcp" doctor
+
+  windows-install:
+    name: Install Script (Windows x86_64)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: ${{ inputs.install_mode != 'prebuilt' }}
+
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ inputs.install_mode != 'prebuilt' }}
+        with:
+          key: install-scripts-x86_64-pc-windows-msvc
+
+      - name: Syntax-check and validate guards on scripts/install.ps1 (PowerShell 5.1 & 7)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $scriptPath = (Resolve-Path "scripts\install.ps1").ProviderPath
+
+          foreach ($shellExe in @("powershell.exe", "pwsh.exe")) {
+            Write-Host "Validating scripts/install.ps1 with $shellExe..."
+            $check = @'
+              $ErrorActionPreference = 'Stop'
+              $tokens = $null; $errors = $null
+              [void][System.Management.Automation.Language.Parser]::ParseFile($env:SCRIPT_PATH, [ref]$tokens, [ref]$errors)
+              if ($errors.Count -gt 0) { throw "ParseFile errors: $($errors -join '; ')" }
+              $raw = [System.Text.Encoding]::UTF8.GetString([System.IO.File]::ReadAllBytes($env:SCRIPT_PATH))
+              $t2 = $null; $e2 = $null
+              [void][System.Management.Automation.Language.Parser]::ParseInput($raw, [ref]$t2, [ref]$e2)
+              if ($e2.Count -gt 0) { throw "ParseInput errors: $($e2 -join '; ')" }
+          '@
+            $env:SCRIPT_PATH = $scriptPath
+            & $shellExe -NoProfile -NonInteractive -Command $check
+            if ($LASTEXITCODE -ne 0) { throw "$shellExe syntax check failed" }
+
+            $helpOut = (& $shellExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $scriptPath -Help | Out-String)
+            if ($LASTEXITCODE -ne 0 -or $helpOut -notmatch "Usage:") {
+              throw "$shellExe -Help failed (exit $LASTEXITCODE)"
+            }
+
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            & $shellExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $scriptPath -Version "../evil" -NoDoctor *> $null
+            $badRc = $LASTEXITCODE
+            $ErrorActionPreference = $prevEap
+            if ($badRc -eq 0) {
+              throw "$shellExe accepted invalid -Version '../evil'"
+            }
+          }
+
+      - name: Run Windows prebuilt install, in-place upgrade, and idempotency E2E
+        if: ${{ inputs.install_mode == 'prebuilt' || inputs.install_mode == 'all' }}
+        shell: powershell
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+          UPGRADE_FROM_VERSION: ${{ inputs.upgrade_from_version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+          function Get-PathWithoutCargo {
+            $filtered = ($env:PATH -split ';') | Where-Object {
+              $_ -and -not (Test-Path (Join-Path $_ "cargo.exe"))
+            }
+            return ($filtered -join ';')
+          }
+
+          function Invoke-InstallerScriptBlock {
+            param(
+              [string]$ShellExe,
+              [string]$ScriptPath,
+              [string]$ArgClause,
+              [string]$LogPath,
+              [string]$WorkingDir,
+              [string]$PathOverride
+            )
+            $escaped = $ScriptPath.Replace("'", "''")
+            $cmd = "& ([scriptblock]::Create((Get-Content -Raw -LiteralPath '$escaped'))) $ArgClause"
+            $origPath = $env:PATH
+            Push-Location $WorkingDir
+            try {
+              $env:PATH = $PathOverride
+              $prevEap = $ErrorActionPreference
+              $ErrorActionPreference = 'Continue'
+              $global:LASTEXITCODE = 0
+              & $ShellExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command $cmd 2>&1 |
+                ForEach-Object { "$_" } |
+                Tee-Object -FilePath $LogPath
+              $rc = $LASTEXITCODE
+              $ErrorActionPreference = $prevEap
+              if ($rc -ne 0) {
+                throw "$ShellExe installer exited with code $rc (log: $LogPath)"
+              }
+            } finally {
+              $env:PATH = $origPath
+              Pop-Location
+            }
+          }
+
+          $origUserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+          try {
+            $scriptCopy = Join-Path $env:RUNNER_TEMP "install.ps1"
+            $runDir = Join-Path $env:RUNNER_TEMP "prebuilt-run"
+            $binDir = Join-Path $env:RUNNER_TEMP "prebuilt-bin"
+            Copy-Item "scripts\install.ps1" $scriptCopy -Force
+            if (Test-Path $runDir) { Remove-Item -Recurse -Force $runDir }
+            if (Test-Path $binDir) { Remove-Item -Recurse -Force $binDir }
+            New-Item -ItemType Directory -Force -Path $runDir | Out-Null
+            New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+
+            $tagRe = '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$'
+            $upgradeFrom = if ([string]::IsNullOrWhiteSpace($env:UPGRADE_FROM_VERSION)) { "v0.1.0" } else { $env:UPGRADE_FROM_VERSION }
+            if ($upgradeFrom -notmatch $tagRe) { throw "Invalid upgrade_from_version '$upgradeFrom'" }
+
+            if (-not [string]::IsNullOrWhiteSpace($env:RELEASE_VERSION)) {
+              $targetTag = $env:RELEASE_VERSION
+            } else {
+              $headers = @{ Accept = "application/vnd.github+json"; "User-Agent" = "folio-mcp-ci" }
+              if (-not [string]::IsNullOrWhiteSpace($env:GH_TOKEN)) {
+                $headers["Authorization"] = "Bearer $($env:GH_TOKEN)"
+              }
+              $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/bradwestness/folio-mcp/releases/latest" -Headers $headers -Method Get
+              $targetTag = [string]$rel.tag_name
+            }
+            if ($targetTag -notmatch $tagRe) { throw "Invalid target tag '$targetTag'" }
+
+            $noCargoPath = Get-PathWithoutCargo
+            $binPath = Join-Path $binDir "folio-mcp.exe"
+            $escapedBinDir = $binDir.Replace("'", "''")
+            $verArg = if (-not [string]::IsNullOrWhiteSpace($env:RELEASE_VERSION)) { " -Version '$($targetTag.Replace("'", "''"))'" } else { "" }
+            Write-Host "Target tag: $targetTag; baseline tag: $upgradeFrom"
+
+            Write-Host "::group::Phase 1 - Fresh install of $upgradeFrom via PowerShell 5.1 (zero-Rust PATH)"
+            $log1 = Join-Path $env:RUNNER_TEMP "win-phase1.log"
+            Invoke-InstallerScriptBlock `
+              -ShellExe "powershell.exe" `
+              -ScriptPath $scriptCopy `
+              -ArgClause "-BinDir '$escapedBinDir' -Version '$($upgradeFrom.Replace("'", "''"))' -NoDoctor" `
+              -LogPath $log1 `
+              -WorkingDir $runDir `
+              -PathOverride $noCargoPath
+            if (-not (Test-Path -LiteralPath $binPath -PathType Leaf)) { throw "Missing $binPath" }
+            $ver1 = (& $binPath --version | Out-String).Trim()
+            if ($ver1 -ne "folio-mcp $($upgradeFrom.TrimStart('v'))") {
+              throw "Expected 'folio-mcp $($upgradeFrom.TrimStart('v'))', got '$ver1'"
+            }
+            $text1 = Get-Content -Raw -LiteralPath $log1
+            if (-not $text1.Contains("SHA-256 verified:")) { throw "Missing SHA-256 verification log" }
+            if (-not $text1.Contains("Installed: $binPath")) { throw "Missing Installed summary" }
+            if (-not $text1.Contains("mcpServers")) { throw "Expected first-time MCP config snippet" }
+            Write-Host "::endgroup::"
+
+            if ($upgradeFrom -ne $targetTag) {
+              Write-Host "::group::Phase 2 - In-place upgrade $upgradeFrom -> $targetTag via PowerShell 5.1"
+              $log2 = Join-Path $env:RUNNER_TEMP "win-phase2.log"
+              Invoke-InstallerScriptBlock `
+                -ShellExe "powershell.exe" `
+                -ScriptPath $scriptCopy `
+                -ArgClause "-BinDir '$escapedBinDir'$verArg -NoDoctor" `
+                -LogPath $log2 `
+                -WorkingDir $runDir `
+                -PathOverride $noCargoPath
+              $ver2 = (& $binPath --version | Out-String).Trim()
+              if ($ver2 -ne "folio-mcp $($targetTag.TrimStart('v'))") {
+                throw "Expected upgraded version 'folio-mcp $($targetTag.TrimStart('v'))', got '$ver2'"
+              }
+              $text2 = Get-Content -Raw -LiteralPath $log2
+              if (-not $text2.Contains("Updating folio-mcp: $upgradeFrom -> $targetTag")) { throw "Missing upgrade log" }
+              if (-not $text2.Contains("SHA-256 verified:")) { throw "Missing SHA-256 log on upgrade" }
+              if (-not $text2.Contains("Updated: $binPath")) { throw "Missing Updated summary" }
+              if ($text2.Contains("mcpServers")) { throw "Upgrade should not re-print first-time MCP snippet" }
+              Write-Host "::endgroup::"
+            }
+
+            Write-Host "::group::Phase 3 - Idempotent already-up-to-date re-run via PowerShell 5.1"
+            $log3 = Join-Path $env:RUNNER_TEMP "win-phase3.log"
+            Invoke-InstallerScriptBlock `
+              -ShellExe "powershell.exe" `
+              -ScriptPath $scriptCopy `
+              -ArgClause "-BinDir '$escapedBinDir'$verArg" `
+              -LogPath $log3 `
+              -WorkingDir $runDir `
+              -PathOverride $noCargoPath
+            $text3 = Get-Content -Raw -LiteralPath $log3
+            if (-not $text3.Contains("Already up to date: $binPath ($targetTag)")) { throw "Missing Already up to date log" }
+            if ($text3.Contains("Downloading ")) { throw "Up-to-date run must not download release archive" }
+            if ($text3.Contains("mcpServers")) { throw "Up-to-date run should not print first-time MCP snippet" }
+            Write-Host "::endgroup::"
+
+            Write-Host "::group::Phase 4 - Forced reinstall (-Force) via PowerShell 7 (pwsh) and doctor check"
+            $log4 = Join-Path $env:RUNNER_TEMP "win-phase4.log"
+            Invoke-InstallerScriptBlock `
+              -ShellExe "pwsh.exe" `
+              -ScriptPath $scriptCopy `
+              -ArgClause "-BinDir '$escapedBinDir'$verArg -Force -NoDoctor" `
+              -LogPath $log4 `
+              -WorkingDir $runDir `
+              -PathOverride $noCargoPath
+            $text4 = Get-Content -Raw -LiteralPath $log4
+            if (-not $text4.Contains("Reinstalling folio-mcp ($targetTag)")) { throw "Missing Reinstalling log" }
+            if (-not $text4.Contains("SHA-256 verified:")) { throw "Missing SHA-256 log on -Force" }
+            if (-not $text4.Contains("Reinstalled: $binPath")) { throw "Missing Reinstalled summary" }
+            $ver4 = (& $binPath --version | Out-String).Trim()
+            if ($ver4 -ne "folio-mcp $($targetTag.TrimStart('v'))") {
+              throw "Expected 'folio-mcp $($targetTag.TrimStart('v'))', got '$ver4'"
+            }
+
+            & $binPath doctor
+            if ($LASTEXITCODE -ne 0) { throw "folio-mcp.exe doctor exited with code $LASTEXITCODE" }
+
+            $leftoverRun = @(Get-ChildItem -Force $runDir)
+            if ($leftoverRun.Count -gt 0) {
+              throw "Installer left files in working directory ${runDir}: $($leftoverRun.Name -join ', ')"
+            }
+            $leftoverTmp = @(Get-ChildItem -LiteralPath $binDir -Filter ".folio-mcp.*" -File -Force)
+            if ($leftoverTmp.Count -gt 0) {
+              throw "Installer left temp/backup files in ${binDir}: $($leftoverTmp.Name -join ', ')"
+            }
+            Write-Host "::endgroup::"
+          } finally {
+            [Environment]::SetEnvironmentVariable("Path", $origUserPath, "User")
+          }
+
+      - name: Run Windows -FromSource E2E
+        if: ${{ inputs.install_mode == 'from_source' || inputs.install_mode == 'all' }}
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $origUserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+          try {
+            $srcBinDir = Join-Path $env:RUNNER_TEMP "source-bin"
+            if (Test-Path $srcBinDir) { Remove-Item -Recurse -Force $srcBinDir }
+            New-Item -ItemType Directory -Force -Path $srcBinDir | Out-Null
+            $installParams = @{
+              FromSource = $true
+              BinDir     = $srcBinDir
+              NoDoctor   = $true
+            }
+            if (-not [string]::IsNullOrWhiteSpace($env:RELEASE_VERSION)) {
+              $installParams["Version"] = $env:RELEASE_VERSION
+            }
+            & .\scripts\install.ps1 @installParams
+            $binPath = Join-Path $srcBinDir "folio-mcp.exe"
+            if (-not (Test-Path -LiteralPath $binPath -PathType Leaf)) { throw "Missing $binPath" }
+            & $binPath --version
+            if ($LASTEXITCODE -ne 0) { throw "folio-mcp.exe --version failed" }
+            & $binPath doctor
+            if ($LASTEXITCODE -ne 0) { throw "folio-mcp.exe doctor failed" }
+          } finally {
+            [Environment]::SetEnvironmentVariable("Path", $origUserPath, "User")
+          }

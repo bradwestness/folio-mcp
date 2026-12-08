@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-08
+
+### Added
+- Dispatch-only cross-platform install script verification workflow (`.github/workflows/test-install-scripts.yml`) exercising `scripts/install.sh` (Linux `x86_64`, Linux `aarch64`, macOS `aarch64`) and `scripts/install.ps1` (Windows `x86_64` under both Windows PowerShell 5.1 and PowerShell 7) across fresh install, zero-Rust in-place upgrade, idempotent already-up-to-date re-run, `--force`/`-Force` reinstall, and optional `--from-source` modes.
+- Static regression test verifying `test-install-scripts.yml` remains dispatch-only and free of workflow input injection.
+
 ## [0.2.1] - 2026-12-08
 
 ### Added
