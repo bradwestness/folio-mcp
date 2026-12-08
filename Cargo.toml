@@ -1,6 +1,6 @@
 [package]
 name = "folio-mcp"
-version = "0.2.2"
+version = "0.2.3"
 edition = "2024"
 license = "MIT"
 authors = ["Brad Westness <brad@westness.cc>"]

@@ -292,11 +292,13 @@ jobs:
             $ErrorActionPreference = 'Continue'
             & $shellExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $scriptPath -Version "../evil" -NoDoctor *> $null
             $badRc = $LASTEXITCODE
+            $global:LASTEXITCODE = 0
             $ErrorActionPreference = $prevEap
             if ($badRc -eq 0) {
               throw "$shellExe accepted invalid -Version '../evil'"
             }
           }
+          exit 0
 
       - name: Run Windows prebuilt install, in-place upgrade, and idempotency E2E
         if: ${{ inputs.install_mode == 'prebuilt' || inputs.install_mode == 'all' }}
