@@ -11,7 +11,8 @@ fn repo_root() -> PathBuf {
 #[test]
 fn install_sh_avoids_bash4_syntax_and_local_exit_traps() {
     let script = fs::read_to_string(repo_root().join("scripts/install.sh"))
-        .expect("read scripts/install.sh");
+        .expect("read scripts/install.sh")
+        .replace("\r\n", "\n");
 
     assert!(
         !script.contains(",,}") && !script.contains("^^}"),
