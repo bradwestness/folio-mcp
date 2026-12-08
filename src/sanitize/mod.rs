@@ -87,9 +87,45 @@ pub fn sanitize_text(input: &str, max_chars: usize) -> String {
     }
 }
 
+/// Strips unsafe control and invisible format characters, flattens line breaks and tabs to spaces,
+/// and truncates cleanly at `max_chars` characters without unbounded intermediate allocation.
+#[must_use]
+pub fn sanitize_single_line(input: &str, max_chars: usize) -> String {
+    let mut cleaned = String::with_capacity(input.len().min(max_chars));
+    let mut char_count = 0usize;
+    let mut truncated = false;
+    let mut prev_cr = false;
+
+    for ch in input.chars() {
+        if prev_cr && ch == '\n' {
+            prev_cr = false;
+            continue;
+        }
+        prev_cr = ch == '\r';
+        let normalized = match ch {
+            '\r' | '\n' | '\t' => ' ',
+            c if c.is_control() || is_invisible_format_char(c) => continue,
+            c => c,
+        };
+        if char_count >= max_chars {
+            truncated = true;
+            break;
+        }
+        cleaned.push(normalized);
+        char_count += 1;
+    }
+
+    let trimmed = cleaned.trim();
+    if truncated {
+        format!("{trimmed} [... truncated at {max_chars} characters ...]")
+    } else {
+        trimmed.to_string()
+    }
+}
+
 /// Returns `true` for invisible format, zero-width, bidi-override, and Unicode tag characters
 /// commonly abused for hidden text or ASCII-smuggling prompt injections.
-fn is_invisible_format_char(ch: char) -> bool {
+pub(crate) fn is_invisible_format_char(ch: char) -> bool {
     matches!(
         ch,
         '\u{00AD}'

@@ -106,11 +106,15 @@ enum SecretAction {
 #[tokio::main]
 async fn main() -> Result<()> {
     // Logging MUST go strictly to stderr so stdout stays 100% pure MCP JSON-RPC.
+    // Defense-in-depth: silence `async_imap` targets so IMAP wire/auth commands can never leak.
+    let mut env_filter =
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
+    if let Ok(directive) = "async_imap=off".parse() {
+        env_filter = env_filter.add_directive(directive);
+    }
     tracing_subscriber::fmt()
         .with_writer(io::stderr)
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn")),
-        )
+        .with_env_filter(env_filter)
         .init();
 
     let cli = Cli::parse();

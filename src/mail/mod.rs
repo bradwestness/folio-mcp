@@ -3,72 +3,48 @@
 //! Strictly uses `EXAMINE` (read-only mailbox selection) and `BODY.PEEK[...]` so
 //! inspecting email never marks messages read, moves mail, or expunges anything.
 
+mod fetch;
+mod frame_data;
+mod frame_guard;
+mod frame_utf8;
 pub mod mime;
+mod mutf7;
+mod protocol;
+mod search;
 pub mod smtp;
+mod stream;
+mod transport;
 pub mod write;
 
 use std::collections::BTreeSet;
-use std::future::Future;
-use std::sync::Arc;
-use std::time::Duration;
 
-use async_imap::Authenticator;
-use futures_util::TryStreamExt;
-use rustls::pki_types::ServerName;
-use rustls::{ClientConfig, RootCertStore};
-use tokio::net::TcpStream;
-use tokio::time::timeout;
-use tokio_rustls::TlsConnector;
-use tokio_rustls::client::TlsStream;
+use rustls::RootCertStore;
+use tokio::time::Instant;
 
+use crate::config::HARD_MAX_RESULTS;
 use crate::error::{FolioError, Result};
+use crate::mail::fetch::{FetchSection, imap_uid_fetch};
 use crate::mail::mime::{
-    MailSearchQuery, build_imap_search_criteria, format_xoauth2_payload, parse_message_detail,
-    parse_message_summary,
+    ImapSearchCommand, MailSearchQuery, build_imap_search_command, build_imap_search_criteria,
+    parse_message_detail, parse_message_summary,
 };
-use crate::model::{AuthMethod, ImapEndpoint, MailboxSummary, MessageDetail, MessageSummary};
+use crate::mail::protocol::{
+    enable_utf8_if_supported, imap_examine, imap_list_mailboxes, imap_uid_search,
+    query_capabilities, validate_mailbox_name,
+};
+pub(crate) use crate::mail::transport::{
+    IMAP_OPERATION_TIMEOUT, IMAP_TIMEOUT, MAX_IMAP_DEFAULT_READ_BYTES, MAX_IMAP_FETCH_FRAMES,
+    MAX_IMAP_LIST_MAILBOXES, MAX_IMAP_READ_MESSAGE_BYTES, MAX_IMAP_SEARCH_READ_BYTES,
+    MAX_IMAP_THREAD_READ_BYTES, TlsImapSession, connect_and_authenticate,
+    connect_and_authenticate_with_budget, default_root_store, imap_timeout, logout_with_timeout,
+};
+use crate::model::{ImapEndpoint, MailboxSummary, MessageDetail, MessageSummary};
 
-pub(crate) type TlsImapSession = async_imap::Session<TlsStream<TcpStream>>;
-
-pub(crate) const IMAP_TIMEOUT: Duration = Duration::from_secs(20);
-const IMAP_LOGOUT_TIMEOUT: Duration = Duration::from_secs(5);
-pub(crate) const MAX_IMAP_LIST_MAILBOXES: usize = 2048;
-pub(crate) const MAX_IMAP_FETCH_FRAMES: usize = 1024;
+const MAX_IMAP_HEADER_BYTES: usize = 64 * 1024;
 const MAX_IMAP_MESSAGE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_IMAP_THREAD_MESSAGE_BYTES: usize = 1024 * 1024;
 const MAX_IMAP_THREAD_MESSAGES: usize = 50;
-
-struct XOAuth2Authenticator {
-    payload: String,
-    sent: bool,
-}
-
-impl Authenticator for XOAuth2Authenticator {
-    type Response = String;
-
-    fn process(&mut self, _challenge: &[u8]) -> Self::Response {
-        if self.sent {
-            // Respond with an empty line to terminate SASL error-challenge continuations.
-            String::new()
-        } else {
-            self.sent = true;
-            self.payload.clone()
-        }
-    }
-}
-
-pub(crate) async fn imap_timeout<T, F>(stage: &str, fut: F) -> Result<T>
-where
-    F: Future<Output = T>,
-{
-    timeout(IMAP_TIMEOUT, fut)
-        .await
-        .map_err(|_| FolioError::Protocol(format!("IMAP {stage} timed out")))
-}
-
-pub(crate) async fn logout_with_timeout(session: &mut TlsImapSession) {
-    let _ = timeout(IMAP_LOGOUT_TIMEOUT, session.logout()).await;
-}
+const MAX_IMAP_SEARCH_RESULTS: usize = HARD_MAX_RESULTS;
 
 /// Lists all mailboxes/folders visible on the IMAP account.
 pub async fn list_mailboxes(endpoint: &ImapEndpoint) -> Result<Vec<MailboxSummary>> {
@@ -80,28 +56,12 @@ pub async fn list_mailboxes_with_roots(
     endpoint: &ImapEndpoint,
     roots: RootCertStore,
 ) -> Result<Vec<MailboxSummary>> {
-    let mut session = connect_and_authenticate(endpoint, roots).await?;
-    let mut mailboxes = Vec::new();
-    {
-        let mut stream = imap_timeout("LIST", session.list(None, Some("*")))
-            .await?
-            .map_err(|err| FolioError::Protocol(format!("IMAP LIST failed: {err}")))?;
-        while let Some(name) = imap_timeout("LIST stream", stream.try_next())
-            .await?
-            .map_err(|err| FolioError::Protocol(format!("IMAP LIST stream error: {err}")))?
-        {
-            if mailboxes.len() >= MAX_IMAP_LIST_MAILBOXES {
-                return Err(FolioError::Protocol(
-                    "IMAP LIST exceeded maximum mailbox count".into(),
-                ));
-            }
-            mailboxes.push(MailboxSummary {
-                name: name.name().to_string(),
-                delimiter: name.delimiter().map(ToString::to_string),
-                attributes: name.attributes().iter().map(|a| format!("{a:?}")).collect(),
-            });
-        }
-    }
+    let mut session =
+        connect_and_authenticate_with_budget(endpoint, roots, MAX_IMAP_DEFAULT_READ_BYTES).await?;
+    let deadline = Instant::now() + IMAP_OPERATION_TIMEOUT;
+    let mut caps = query_capabilities(&mut session, deadline).await?;
+    enable_utf8_if_supported(&mut session, &mut caps, deadline).await?;
+    let mailboxes = imap_list_mailboxes(&mut session, caps.utf8_enabled, deadline).await?;
     logout_with_timeout(&mut session).await;
     Ok(mailboxes)
 }
@@ -122,22 +82,27 @@ pub async fn search_messages_with_roots(
     limit: usize,
     roots: RootCertStore,
 ) -> Result<Vec<MessageSummary>> {
-    let mut session = connect_and_authenticate(endpoint, roots).await?;
-    let supports_gmail = has_gmail_extensions(&mut session).await?;
     let mailbox = params.mailbox.as_deref().unwrap_or("INBOX");
+    validate_mailbox_name(mailbox)?;
+    // Validate search inputs (e.g. YYYY-MM-DD calendar dates) before opening a connection.
+    let _ = build_imap_search_criteria(params, false)?;
+    let effective_limit = limit.min(MAX_IMAP_SEARCH_RESULTS);
+    if effective_limit == 0 {
+        return Ok(Vec::new());
+    }
 
-    imap_timeout("EXAMINE", session.examine(mailbox))
-        .await?
-        .map_err(|err| FolioError::Protocol(format!("IMAP EXAMINE '{mailbox}' failed: {err}")))?;
+    let mut session =
+        connect_and_authenticate_with_budget(endpoint, roots, MAX_IMAP_SEARCH_READ_BYTES).await?;
+    let deadline = Instant::now() + IMAP_OPERATION_TIMEOUT;
+    let mut caps = query_capabilities(&mut session, deadline).await?;
+    enable_utf8_if_supported(&mut session, &mut caps, deadline).await?;
 
-    let criteria = build_imap_search_criteria(params, supports_gmail);
-    let mut uids: Vec<u32> = imap_timeout("UID SEARCH", session.uid_search(&criteria))
-        .await?
-        .map_err(|err| FolioError::Protocol(format!("IMAP UID SEARCH failed: {err}")))?
-        .into_iter()
-        .collect();
+    imap_examine(&mut session, mailbox, caps.utf8_enabled, deadline).await?;
+
+    let search_cmd = build_imap_search_command(params, caps.gmail_ext, caps.utf8_enabled)?;
+    let mut uids = imap_uid_search(&mut session, &search_cmd, caps, deadline).await?;
     uids.sort_unstable_by(|a, b| b.cmp(a));
-    uids.truncate(limit);
+    uids.truncate(effective_limit);
 
     if uids.is_empty() {
         logout_with_timeout(&mut session).await;
@@ -145,47 +110,42 @@ pub async fn search_messages_with_roots(
     }
 
     let uid_set = join_uid_set(&uids);
-    let fetch_query = if supports_gmail {
-        "(UID FLAGS X-GM-MSGID X-GM-LABELS BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE MESSAGE-ID)])"
+    let fetch_query = if caps.gmail_ext {
+        format!(
+            "(UID FLAGS X-GM-THRID X-GM-LABELS BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE MESSAGE-ID)]<0.{MAX_IMAP_HEADER_BYTES}>)"
+        )
     } else {
-        "(UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE MESSAGE-ID)])"
+        format!(
+            "(UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE MESSAGE-ID)]<0.{MAX_IMAP_HEADER_BYTES}>)"
+        )
     };
 
     let requested_uids: BTreeSet<u32> = uids.iter().copied().collect();
-    let mut seen_uids = BTreeSet::new();
-    let mut results = Vec::with_capacity(uids.len());
-    {
-        let mut fetches = imap_timeout("UID FETCH", session.uid_fetch(&uid_set, fetch_query))
-            .await?
-            .map_err(|err| FolioError::Protocol(format!("IMAP UID FETCH headers failed: {err}")))?;
-        let mut frames = 0usize;
-        while let Some(fetch) = imap_timeout("FETCH stream", fetches.try_next())
-            .await?
-            .map_err(|err| FolioError::Protocol(format!("IMAP FETCH stream error: {err}")))?
-        {
-            frames += 1;
-            if frames > MAX_IMAP_FETCH_FRAMES {
-                return Err(FolioError::Protocol(
-                    "IMAP FETCH exceeded maximum response frame count".into(),
-                ));
-            }
-            let Some(raw) = fetch.header().or_else(|| fetch.body()) else {
-                continue;
-            };
-            let Some(uid) = fetch.uid else {
-                continue;
-            };
-            if !requested_uids.contains(&uid) || !seen_uids.insert(uid) {
-                continue;
-            }
-            let flags = fetch.flags().map(|f| format!("{f:?}")).collect();
-            let labels = fetch
-                .gmail_labels()
-                .map_or_default(|list| list.iter().map(ToString::to_string).collect());
-            results.push(parse_message_summary(
-                mailbox, uid, raw, flags, None, labels, false,
-            ));
-        }
+    let fetched = imap_uid_fetch(
+        &mut session,
+        &uid_set,
+        &fetch_query,
+        &requested_uids,
+        FetchSection::HeaderOrBody,
+        MAX_IMAP_HEADER_BYTES,
+        deadline,
+    )
+    .await?;
+
+    let mut results = Vec::with_capacity(fetched.len());
+    for (uid, msg) in fetched {
+        let Some(raw) = msg.raw else {
+            continue;
+        };
+        results.push(parse_message_summary(
+            mailbox,
+            uid,
+            &raw,
+            msg.flags,
+            msg.thread_id,
+            msg.labels,
+            false,
+        ));
     }
 
     // Preserve newest-first UID ordering.
@@ -212,61 +172,56 @@ pub async fn read_message_with_roots(
     max_body_chars: usize,
     roots: RootCertStore,
 ) -> Result<MessageDetail> {
-    let mut session = connect_and_authenticate(endpoint, roots).await?;
-    let supports_gmail = has_gmail_extensions(&mut session).await?;
+    validate_mailbox_name(mailbox)?;
+    let mut session =
+        connect_and_authenticate_with_budget(endpoint, roots, MAX_IMAP_READ_MESSAGE_BYTES).await?;
+    let deadline = Instant::now() + IMAP_OPERATION_TIMEOUT;
+    let mut caps = query_capabilities(&mut session, deadline).await?;
+    enable_utf8_if_supported(&mut session, &mut caps, deadline).await?;
 
-    imap_timeout("EXAMINE", session.examine(mailbox))
-        .await?
-        .map_err(|err| FolioError::Protocol(format!("IMAP EXAMINE '{mailbox}' failed: {err}")))?;
+    imap_examine(&mut session, mailbox, caps.utf8_enabled, deadline).await?;
 
-    let fetch_query = if supports_gmail {
-        format!("(UID FLAGS X-GM-MSGID X-GM-LABELS BODY.PEEK[]<0.{MAX_IMAP_MESSAGE_BYTES}>)")
+    let fetch_query = if caps.gmail_ext {
+        format!("(UID FLAGS X-GM-THRID X-GM-LABELS BODY.PEEK[]<0.{MAX_IMAP_MESSAGE_BYTES}>)")
     } else {
         format!("(UID FLAGS BODY.PEEK[]<0.{MAX_IMAP_MESSAGE_BYTES}>)")
     };
 
     let uid_str = uid.to_string();
-    let detail = {
-        let mut fetches = imap_timeout("UID FETCH", session.uid_fetch(&uid_str, &fetch_query))
-            .await?
-            .map_err(|err| FolioError::Protocol(format!("IMAP UID FETCH {uid} failed: {err}")))?;
-        let mut matched: Option<MessageDetail> = None;
-        let mut fallback: Option<MessageDetail> = None;
-        let mut frames = 0usize;
-        while let Some(fetch) = imap_timeout("FETCH stream", fetches.try_next())
-            .await?
-            .map_err(|err| FolioError::Protocol(format!("IMAP FETCH stream error: {err}")))?
-        {
-            frames += 1;
-            if frames > MAX_IMAP_FETCH_FRAMES {
-                return Err(FolioError::Protocol(
-                    "IMAP FETCH exceeded maximum response frame count".into(),
-                ));
-            }
-            let Some(raw) = fetch.body() else {
-                continue;
-            };
-            let bounded = &raw[..raw.len().min(MAX_IMAP_MESSAGE_BYTES)];
-            let target = if fetch.uid == Some(uid) {
-                &mut matched
-            } else if fetch.uid.is_none() && matched.is_none() && fallback.is_none() {
-                &mut fallback
-            } else {
-                continue;
-            };
-            *target = Some(build_fetched_detail(
-                mailbox,
-                uid,
-                bounded,
-                &fetch,
-                None,
-                max_body_chars,
-            ));
-        }
-        matched.or(fallback).ok_or_else(|| {
-            FolioError::InvalidArgument(format!("message UID {uid} not found in '{mailbox}'"))
-        })?
+    let requested_uids = BTreeSet::from([uid]);
+    let mut fetched = imap_uid_fetch(
+        &mut session,
+        &uid_str,
+        &fetch_query,
+        &requested_uids,
+        FetchSection::FullBody,
+        MAX_IMAP_MESSAGE_BYTES,
+        deadline,
+    )
+    .await?;
+
+    let Some(msg) = fetched.remove(&uid) else {
+        logout_with_timeout(&mut session).await;
+        return Err(FolioError::InvalidArgument(format!(
+            "message UID {uid} not found in '{mailbox}'"
+        )));
     };
+    let Some(raw) = msg.raw else {
+        logout_with_timeout(&mut session).await;
+        return Err(FolioError::InvalidArgument(format!(
+            "message UID {uid} not found in '{mailbox}'"
+        )));
+    };
+
+    let detail = parse_message_detail(
+        mailbox,
+        uid,
+        &raw,
+        msg.flags,
+        msg.thread_id,
+        msg.labels,
+        max_body_chars,
+    );
 
     logout_with_timeout(&mut session).await;
     Ok(detail)
@@ -300,6 +255,7 @@ pub async fn read_thread_with_roots(
     max_body_chars: usize,
     roots: RootCertStore,
 ) -> Result<Vec<MessageDetail>> {
+    validate_mailbox_name(mailbox)?;
     let cleaned_id = thread_id.trim();
     if cleaned_id.is_empty() || !cleaned_id.chars().all(|c| c.is_ascii_digit()) {
         return Err(FolioError::InvalidArgument(
@@ -307,24 +263,26 @@ pub async fn read_thread_with_roots(
         ));
     }
 
-    let mut session = connect_and_authenticate(endpoint, roots).await?;
-    if !has_gmail_extensions(&mut session).await? {
+    let mut session =
+        connect_and_authenticate_with_budget(endpoint, roots, MAX_IMAP_THREAD_READ_BYTES).await?;
+    let deadline = Instant::now() + IMAP_OPERATION_TIMEOUT;
+    let mut caps = query_capabilities(&mut session, deadline).await?;
+    if !caps.gmail_ext {
         logout_with_timeout(&mut session).await;
         return Err(FolioError::Protocol(
             "server does not advertise Gmail X-GM-EXT-1 threading; use read_message by UID".into(),
         ));
     }
+    enable_utf8_if_supported(&mut session, &mut caps, deadline).await?;
 
-    imap_timeout("EXAMINE", session.examine(mailbox))
-        .await?
-        .map_err(|err| FolioError::Protocol(format!("IMAP EXAMINE '{mailbox}' failed: {err}")))?;
+    imap_examine(&mut session, mailbox, caps.utf8_enabled, deadline).await?;
 
-    let criteria = format!("X-GM-THRID {cleaned_id}");
-    let mut uids: Vec<u32> = imap_timeout("thread UID SEARCH", session.uid_search(&criteria))
-        .await?
-        .map_err(|err| FolioError::Protocol(format!("IMAP thread search failed: {err}")))?
-        .into_iter()
-        .collect();
+    let search_cmd = ImapSearchCommand {
+        charset_utf8: false,
+        head: format!("X-GM-THRID {cleaned_id}"),
+        literals: Vec::new(),
+    };
+    let mut uids = imap_uid_search(&mut session, &search_cmd, caps, deadline).await?;
     uids.sort_unstable();
     let effective_limit = limit.min(MAX_IMAP_THREAD_MESSAGES);
     if uids.len() > effective_limit {
@@ -338,49 +296,36 @@ pub async fn read_thread_with_roots(
     }
 
     let requested_uids: BTreeSet<u32> = uids.iter().copied().collect();
-    let mut seen_uids = BTreeSet::new();
     let uid_set = join_uid_set(&uids);
     let fetch_query = format!(
-        "(UID FLAGS X-GM-MSGID X-GM-LABELS BODY.PEEK[]<0.{MAX_IMAP_THREAD_MESSAGE_BYTES}>)"
+        "(UID FLAGS X-GM-THRID X-GM-LABELS BODY.PEEK[]<0.{MAX_IMAP_THREAD_MESSAGE_BYTES}>)"
     );
-    let mut messages = Vec::with_capacity(uids.len());
-    {
-        let mut fetches = imap_timeout(
-            "thread UID FETCH",
-            session.uid_fetch(&uid_set, &fetch_query),
-        )
-        .await?
-        .map_err(|err| FolioError::Protocol(format!("IMAP thread FETCH failed: {err}")))?;
-        let mut frames = 0usize;
-        while let Some(fetch) = imap_timeout("FETCH stream", fetches.try_next())
-            .await?
-            .map_err(|err| FolioError::Protocol(format!("IMAP FETCH stream error: {err}")))?
-        {
-            frames += 1;
-            if frames > MAX_IMAP_FETCH_FRAMES {
-                return Err(FolioError::Protocol(
-                    "IMAP thread FETCH exceeded maximum response frame count".into(),
-                ));
-            }
-            let Some(raw) = fetch.body() else {
-                continue;
-            };
-            let Some(uid) = fetch.uid else {
-                continue;
-            };
-            if !requested_uids.contains(&uid) || !seen_uids.insert(uid) {
-                continue;
-            }
-            let bounded = &raw[..raw.len().min(MAX_IMAP_THREAD_MESSAGE_BYTES)];
-            messages.push(build_fetched_detail(
-                mailbox,
-                uid,
-                bounded,
-                &fetch,
-                Some(cleaned_id.to_string()),
-                max_body_chars,
-            ));
-        }
+    let fetched = imap_uid_fetch(
+        &mut session,
+        &uid_set,
+        &fetch_query,
+        &requested_uids,
+        FetchSection::FullBody,
+        MAX_IMAP_THREAD_MESSAGE_BYTES,
+        deadline,
+    )
+    .await?;
+
+    let mut messages = Vec::with_capacity(fetched.len());
+    for (uid, msg) in fetched {
+        let Some(raw) = msg.raw else {
+            continue;
+        };
+        let tid = msg.thread_id.or_else(|| Some(cleaned_id.to_string()));
+        messages.push(parse_message_detail(
+            mailbox,
+            uid,
+            &raw,
+            msg.flags,
+            tid,
+            msg.labels,
+            max_body_chars,
+        ));
     }
 
     messages.sort_by_key(|m| m.summary.uid);
@@ -388,107 +333,10 @@ pub async fn read_thread_with_roots(
     Ok(messages)
 }
 
-fn build_fetched_detail(
-    mailbox: &str,
-    uid: u32,
-    raw: &[u8],
-    fetch: &async_imap::types::Fetch,
-    thread_id: Option<String>,
-    max_body_chars: usize,
-) -> MessageDetail {
-    let flags = fetch.flags().map(|f| format!("{f:?}")).collect();
-    let labels = fetch
-        .gmail_labels()
-        .map_or_default(|list| list.iter().map(ToString::to_string).collect());
-    parse_message_detail(mailbox, uid, raw, flags, thread_id, labels, max_body_chars)
-}
-
-pub(crate) fn default_root_store() -> RootCertStore {
-    let mut roots = RootCertStore::empty();
-    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    roots
-}
-
-pub(crate) async fn connect_and_authenticate(
-    endpoint: &ImapEndpoint,
-    roots: RootCertStore,
-) -> Result<TlsImapSession> {
-    if !endpoint.use_tls {
-        return Err(FolioError::Protocol(
-            "refusing unencrypted plaintext IMAP connection; TLS (port 993) is required".into(),
-        ));
-    }
-
-    let addr = format!("{}:{}", endpoint.host, endpoint.port);
-    let tcp = imap_timeout("TCP connect", TcpStream::connect(&addr))
-        .await?
-        .map_err(|err| FolioError::Protocol(format!("IMAP TCP connect to {addr} failed: {err}")))?;
-
-    let tls_config = ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    let connector = TlsConnector::from(Arc::new(tls_config));
-    let server_name = ServerName::try_from(endpoint.host.clone()).map_err(|err| {
-        FolioError::Protocol(format!(
-            "invalid TLS server name '{}': {err}",
-            endpoint.host
-        ))
-    })?;
-
-    let tls_stream = imap_timeout("TLS handshake", connector.connect(server_name, tcp))
-        .await?
-        .map_err(|err| FolioError::Protocol(format!("IMAP TLS handshake failed: {err}")))?;
-
-    let mut client = async_imap::Client::new(tls_stream);
-    let _greeting = imap_timeout("greeting", client.read_response())
-        .await?
-        .map_err(|err| FolioError::Protocol(format!("IMAP server greeting failed: {err}")))?;
-
-    match &endpoint.auth {
-        AuthMethod::OAuth2Bearer {
-            username,
-            access_token,
-        } => {
-            let authenticator = XOAuth2Authenticator {
-                payload: format_xoauth2_payload(username, access_token.expose()),
-                sent: false,
-            };
-            imap_timeout(
-                "XOAUTH2 auth",
-                client.authenticate("XOAUTH2", authenticator),
-            )
-            .await?
-            .map_err(|(err, _)| redact_imap_auth_error("XOAUTH2", &err))
-        }
-        AuthMethod::Password { username, password } => {
-            imap_timeout("LOGIN auth", client.login(username, password.expose()))
-                .await?
-                .map_err(|(err, _)| redact_imap_auth_error("LOGIN", &err))
-        }
-    }
-}
-
-fn redact_imap_auth_error(mechanism: &str, err: &async_imap::error::Error) -> FolioError {
-    let reason = match err {
-        async_imap::error::Error::No(_) => "rejected by server (NO)",
-        async_imap::error::Error::Bad(_) => "rejected by server (BAD)",
-        async_imap::error::Error::Io(_) => "I/O error during authentication",
-        async_imap::error::Error::ConnectionLost => "connection closed by server",
-        _ => "authentication failed",
-    };
-    FolioError::Protocol(format!("IMAP {mechanism} authentication failed: {reason}"))
-}
-
 pub(crate) async fn has_gmail_extensions(session: &mut TlsImapSession) -> Result<bool> {
-    let caps = imap_timeout("CAPABILITY", session.capabilities())
-        .await?
-        .map_err(|err| FolioError::Protocol(format!("IMAP CAPABILITY failed: {err}")))?;
-    if caps.is_empty() {
-        return Err(FolioError::Protocol(
-            "IMAP CAPABILITY failed: server returned no capabilities or closed connection".into(),
-        ));
-    }
-    Ok(caps.has_str("X-GM-EXT-1"))
+    let deadline = Instant::now() + IMAP_TIMEOUT;
+    let caps = query_capabilities(session, deadline).await?;
+    Ok(caps.gmail_ext)
 }
 
 fn join_uid_set(uids: &[u32]) -> String {
