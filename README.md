@@ -32,9 +32,9 @@ Instead of setting up fragile cloud OAuth apps or pasting plaintext email passwo
 
 ## Quick Start
 
-### One-Command Install (Latest Tagged Release)
+### One-Command Install or Update (Latest Tagged Release)
 
-User-level install — no `sudo`, Administrator elevation, or Rust toolchain required. Downloads the latest GitHub Release binary and verifies its SHA-256 checksum against `SHA256SUMS.txt`:
+User-level install — no `sudo`, Administrator elevation, or Rust toolchain required. Downloads the latest GitHub Release binary and verifies its SHA-256 checksum against `SHA256SUMS.txt`. **Re-run the same command anytime to update an existing install in place** (if you are already on the latest tagged release, it exits cleanly without re-downloading; pass `--force` / `-Force` to reinstall):
 
 **Linux & macOS:**
 
@@ -48,7 +48,7 @@ curl -fsSL https://raw.githubusercontent.com/bradwestness/folio-mcp/main/scripts
 irm https://raw.githubusercontent.com/bradwestness/folio-mcp/main/scripts/install.ps1 | iex
 ```
 
-*(Prefer building from source? Pass `--from-source` / `-FromSource` to the installer, or run `cargo build --release`.)*
+*(Prefer building from source or pinning a version? Pass `--from-source` / `-FromSource`, `--version vX.Y.Z` / `-Version vX.Y.Z`, or `--force` / `-Force`.)*
 
 ### Verify & Run
 

@@ -2,9 +2,9 @@
 
 ## Installing
 
-### One-Command Install (Recommended)
+### One-Command Install or Update (Recommended)
 
-Installs the latest SHA-256-verified GitHub Release binary into user space (no `sudo`, Administrator rights, or Rust toolchain required):
+Installs the latest SHA-256-verified GitHub Release binary into user space (no `sudo`, Administrator rights, or Rust toolchain required). Re-running the same command detects an existing installation, updates it in place to the latest tagged release, or skips downloading if you are already up to date (pass `--force` / `-Force` to reinstall):
 
 **Linux & macOS:**
 
