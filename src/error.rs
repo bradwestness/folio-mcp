@@ -16,6 +16,10 @@ pub enum FolioError {
         capability: &'static str,
     },
 
+    /// Requested write operation is disabled by default read-only policy.
+    #[error("write scope '{0}' is disabled (enable via CLI flag or [writes] in config.toml)")]
+    WriteDisabled(&'static str),
+
     /// Invalid user/tool argument.
     #[error("invalid argument: {0}")]
     InvalidArgument(String),

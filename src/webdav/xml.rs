@@ -1,17 +1,9 @@
-//! Shared WebDAV (CalDAV / CardDAV) HTTP request and XML `multistatus` parsing helpers.
-
-use std::time::Duration;
+//! WebDAV XML `<multistatus>` parsing and escaping helpers.
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
-use reqwest::{Client, Method, RequestBuilder};
-use url::Url;
 
 use crate::error::{FolioError, Result};
-use crate::model::{AuthMethod, HttpEndpoint};
-
-const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
-const USER_AGENT: &str = concat!("folio-mcp/", env!("CARGO_PKG_VERSION"));
 
 /// A single `<response>` element extracted from a WebDAV `<multistatus>` document.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -36,72 +28,6 @@ pub struct DavResponse {
     pub calendar_home_set: Option<String>,
     /// `<addressbook-home-set><href>` if present.
     pub addressbook_home_set: Option<String>,
-}
-
-/// Builds a shared `reqwest::Client` using pure-Rust `rustls`.
-pub fn build_http_client() -> Result<Client> {
-    Client::builder()
-        .timeout(HTTP_TIMEOUT)
-        .user_agent(USER_AGENT)
-        .build()
-        .map_err(|err| FolioError::Protocol(format!("failed to initialize HTTP client: {err}")))
-}
-
-/// Applies Bearer OAuth2 or HTTP Basic auth from `auth` to a `RequestBuilder`.
-pub fn apply_auth(builder: RequestBuilder, auth: &AuthMethod) -> RequestBuilder {
-    match auth {
-        AuthMethod::OAuth2Bearer { access_token, .. } => builder.bearer_auth(access_token.expose()),
-        AuthMethod::Password { username, password } => {
-            builder.basic_auth(username, Some(password.expose()))
-        }
-    }
-}
-
-/// Executes a WebDAV `PROPFIND` or `REPORT` XML request and returns the parsed responses.
-pub async fn send_dav_xml(
-    client: &Client,
-    endpoint: &HttpEndpoint,
-    url: &str,
-    method_name: &str,
-    depth: &str,
-    xml_body: &str,
-) -> Result<Vec<DavResponse>> {
-    let method = Method::from_bytes(method_name.as_bytes()).map_err(|err| {
-        FolioError::Protocol(format!("invalid DAV method '{method_name}': {err}"))
-    })?;
-
-    let req = apply_auth(client.request(method, url), &endpoint.auth)
-        .header("Depth", depth)
-        .header("Content-Type", "application/xml; charset=utf-8")
-        .body(xml_body.to_string());
-
-    let resp = req.send().await.map_err(|err| {
-        FolioError::Protocol(format!("WebDAV {method_name} request failed: {err}"))
-    })?;
-
-    let status = resp.status();
-    let text = resp.text().await.map_err(|err| {
-        FolioError::Protocol(format!("failed to read WebDAV response body: {err}"))
-    })?;
-
-    if !status.is_success() && status.as_u16() != 207 {
-        let preview: String = text.chars().take(240).collect();
-        return Err(FolioError::Protocol(format!(
-            "WebDAV {method_name} returned HTTP {status}: {preview}"
-        )));
-    }
-
-    parse_multistatus(&text)
-}
-
-/// Resolves a server-returned `<href>` (absolute path or relative URL) against `base_url`.
-pub fn resolve_href(base_url: &str, href: &str) -> Result<String> {
-    let base = Url::parse(base_url)
-        .map_err(|err| FolioError::Parse(format!("invalid base URL '{base_url}': {err}")))?;
-    let joined = base
-        .join(href.trim())
-        .map_err(|err| FolioError::Parse(format!("failed to join href '{href}': {err}")))?;
-    Ok(joined.into())
 }
 
 /// Escapes special characters for safe interpolation inside XML text nodes or attributes.
@@ -289,21 +215,5 @@ mod tests {
         assert_eq!(parsed[0].display_name.as_deref(), Some("Personal & Family"));
         assert!(parsed[0].resource_types.contains(&"calendar".to_string()));
         assert_eq!(parsed[0].supported_components, vec!["VEVENT", "VTODO"]);
-    }
-
-    #[test]
-    fn resolves_relative_and_absolute_hrefs() {
-        assert_eq!(
-            resolve_href(
-                "https://dav.example.com/dav/calendars/",
-                "/dav/calendars/work/"
-            )
-            .expect("resolve"),
-            "https://dav.example.com/dav/calendars/work/"
-        );
-        assert_eq!(
-            resolve_href("https://dav.example.com/dav/", "addressbooks/default/").expect("resolve"),
-            "https://dav.example.com/dav/addressbooks/default/"
-        );
     }
 }

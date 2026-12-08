@@ -99,3 +99,17 @@ Lists tasks within a task list.
 - `list_id` *(string, optional)* — Defaults to the first task list
 - `include_completed` *(boolean, optional, default `false`)*
 - `limit` *(integer `1..=100`, optional)*
+
+## Opt-In Write Tools (Disabled by Default)
+
+Write tools are **omitted from `tools/list` and rejected at runtime** unless their corresponding scope is explicitly enabled via CLI flags (`folio-mcp serve --allow-...`) or `[writes]` in `config.toml`:
+
+| Scope Flag / Config | Tools Exposed | Notes |
+| :--- | :--- | :--- |
+| `--allow-drafts` / `writes.drafts` | `create_draft` | Saves a plain-text draft via IMAP `APPEND` (`\Draft \Seen`); never sends. |
+| `--allow-triage` / `writes.triage` | `triage_message` | Reversible `mark_read`, `mark_unread`, `star`, `unstar`, `archive`, or `add_label`. |
+| `--allow-calendar-writes` / `writes.calendar` | `create_event`, `delete_event` | CalDAV `PUT` (`If-None-Match: *`) / `DELETE`. |
+| `--allow-contact-writes` / `writes.contacts` | `create_contact` | CardDAV `PUT` vCard 3.0 (`If-None-Match: *`). |
+| `--allow-task-writes` / `writes.tasks` | `create_task`, `complete_task` | Google Tasks REST `POST`/`PATCH` or CalDAV `VTODO` `PUT`. |
+| `--allow-safe-writes` | *(all of the above)* | Convenience flag keeping outbound `send_email` **OFF**. |
+| `--allow-send` / `writes.send` | `send_email` | Irreversible outbound TLS SMTP (`AUTH XOAUTH2` / `AUTH PLAIN`); marked `destructiveHint: true`. |

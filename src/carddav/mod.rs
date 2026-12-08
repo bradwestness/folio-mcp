@@ -1,6 +1,7 @@
 //! CardDAV client (`PROPFIND` addressbook discovery + `addressbook-query` `REPORT`).
 
 pub mod vcard;
+pub mod write;
 
 use crate::carddav::vcard::parse_vcards;
 use crate::error::{FolioError, Result};
@@ -205,7 +206,7 @@ async fn fetch_via_propfind_multiget(
     Ok(out)
 }
 
-async fn discover_addressbooks(
+pub(crate) async fn discover_addressbooks(
     client: &reqwest::Client,
     endpoint: &HttpEndpoint,
 ) -> Result<Vec<String>> {
@@ -281,7 +282,7 @@ fn extract_addressbooks(base_url: &str, responses: &[DavResponse]) -> Vec<String
     responses
         .iter()
         .filter(|r| r.resource_types.iter().any(|t| t == "addressbook"))
-        .map(|r| resolve_href(base_url, &r.href).unwrap_or_else(|_| r.href.clone()))
+        .filter_map(|r| resolve_href(base_url, &r.href).ok())
         .collect()
 }
 

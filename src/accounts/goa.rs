@@ -8,19 +8,15 @@ use std::collections::HashMap;
 use zbus::Connection;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
+pub use crate::accounts::goa_parse::split_host_port;
+use crate::accounts::goa_parse::{dav_username, parse_goa_object};
 use crate::error::{FolioError, Result};
-use crate::model::{
-    AccountCapabilities, AccountSource, AccountSummary, AuthMethod, HttpEndpoint, ImapEndpoint,
-};
+use crate::model::{AccountSummary, AuthMethod, HttpEndpoint, ImapEndpoint, SmtpEndpoint};
 use crate::sanitize::SecretString;
 
 const GOA_BUS_NAME: &str = "org.gnome.OnlineAccounts";
 const GOA_ROOT_PATH: &str = "/org/gnome/OnlineAccounts";
 const OBJECT_MANAGER_IFACE: &str = "org.freedesktop.DBus.ObjectManager";
-const ACCOUNT_IFACE: &str = "org.gnome.OnlineAccounts.Account";
-const MAIL_IFACE: &str = "org.gnome.OnlineAccounts.Mail";
-const CALENDAR_IFACE: &str = "org.gnome.OnlineAccounts.Calendar";
-const CONTACTS_IFACE: &str = "org.gnome.OnlineAccounts.Contacts";
 const OAUTH2_IFACE: &str = "org.gnome.OnlineAccounts.OAuth2Based";
 const PASSWORD_IFACE: &str = "org.gnome.OnlineAccounts.PasswordBased";
 
@@ -40,6 +36,19 @@ pub enum GoaAuthKind {
     None,
 }
 
+/// SMTP metadata advertised by a GNOME Online Account.
+#[derive(Debug, Clone)]
+pub struct GoaSmtpConfig {
+    /// SMTP hostname.
+    pub host: String,
+    /// SMTP port (`465` implicit TLS or `587` STARTTLS).
+    pub port: u16,
+    /// Use implicit TLS on connect when `true`, otherwise `STARTTLS`.
+    pub use_implicit_tls: bool,
+    /// Optional SMTP username.
+    pub username: Option<String>,
+}
+
 /// Internal metadata for a discovered GNOME Online Account (no secrets stored).
 #[derive(Debug, Clone)]
 pub struct GoaAccountRecord {
@@ -49,11 +58,15 @@ pub struct GoaAccountRecord {
     pub object_path: String,
     /// Supported GOA authentication interface.
     pub auth_kind: GoaAuthKind,
+    /// Underlying `Account.Identity` (often the login username for `PasswordBased` WebDAV/Nextcloud).
+    pub identity: Option<String>,
     /// IMAP host/port/TLS/username metadata if Mail is enabled.
     pub imap_host: Option<String>,
     pub imap_port: u16,
     pub imap_use_tls: bool,
     pub imap_username: Option<String>,
+    /// Optional SMTP metadata if outgoing mail is supported.
+    pub smtp: Option<GoaSmtpConfig>,
     /// CalDAV URI if Calendar is enabled.
     pub caldav_url: Option<String>,
     /// CardDAV URI if Contacts is enabled.
@@ -127,41 +140,63 @@ pub async fn resolve_imap(account: &GoaAccountRecord) -> Result<ImapEndpoint> {
     })
 }
 
-/// Resolves a fresh CalDAV HTTP endpoint and credential for a discovered GOA account.
-pub async fn resolve_caldav(account: &GoaAccountRecord) -> Result<HttpEndpoint> {
-    let base_url = account
-        .caldav_url
-        .clone()
+/// Resolves a fresh SMTP endpoint and credential for a discovered GOA account.
+pub async fn resolve_smtp(account: &GoaAccountRecord) -> Result<SmtpEndpoint> {
+    let smtp = account
+        .smtp
+        .as_ref()
         .ok_or_else(|| FolioError::UnsupportedCapability {
             account: account.summary.id.clone(),
-            capability: "calendar",
+            capability: "smtp",
         })?;
-    let username = account
+    let from_address = account
         .summary
         .email
         .clone()
+        .or_else(|| smtp.username.clone())
         .or_else(|| account.imap_username.clone())
-        .unwrap_or_default();
-    let auth = fetch_auth(account, &username, "password").await?;
-    Ok(HttpEndpoint { base_url, auth })
+        .ok_or_else(|| {
+            FolioError::Backend(format!(
+                "GOA account '{}' has no sender email address for SMTP",
+                account.summary.id
+            ))
+        })?;
+    let username = smtp
+        .username
+        .clone()
+        .unwrap_or_else(|| from_address.clone());
+    let auth = fetch_auth(account, &username, "smtp-password").await?;
+    Ok(SmtpEndpoint {
+        host: smtp.host.clone(),
+        port: smtp.port,
+        use_implicit_tls: smtp.use_implicit_tls,
+        from_address,
+        auth,
+    })
+}
+
+/// Resolves a fresh CalDAV HTTP endpoint and credential for a discovered GOA account.
+pub async fn resolve_caldav(account: &GoaAccountRecord) -> Result<HttpEndpoint> {
+    resolve_dav(account, account.caldav_url.as_deref(), "calendar").await
 }
 
 /// Resolves a fresh CardDAV HTTP endpoint and credential for a discovered GOA account.
 pub async fn resolve_carddav(account: &GoaAccountRecord) -> Result<HttpEndpoint> {
+    resolve_dav(account, account.carddav_url.as_deref(), "contacts").await
+}
+
+async fn resolve_dav(
+    account: &GoaAccountRecord,
+    url: Option<&str>,
+    capability: &'static str,
+) -> Result<HttpEndpoint> {
     let base_url =
-        account
-            .carddav_url
-            .clone()
+        url.map(ToString::to_string)
             .ok_or_else(|| FolioError::UnsupportedCapability {
                 account: account.summary.id.clone(),
-                capability: "contacts",
+                capability,
             })?;
-    let username = account
-        .summary
-        .email
-        .clone()
-        .or_else(|| account.imap_username.clone())
-        .unwrap_or_default();
+    let username = dav_username(account);
     let auth = fetch_auth(account, &username, "password").await?;
     Ok(HttpEndpoint { base_url, auth })
 }
@@ -246,154 +281,5 @@ async fn fetch_auth(
             "GOA account '{}' exposes neither OAuth2Based nor PasswordBased authentication",
             account.summary.id
         ))),
-    }
-}
-
-fn parse_goa_object(
-    object_path: &str,
-    interfaces: &HashMap<String, HashMap<String, OwnedValue>>,
-) -> Option<GoaAccountRecord> {
-    let account_props = interfaces.get(ACCOUNT_IFACE)?;
-    let id = prop_str(account_props, "Id")?;
-    let provider_type = prop_str(account_props, "ProviderType").unwrap_or_else(|| "unknown".into());
-    let provider_name =
-        prop_str(account_props, "ProviderName").unwrap_or_else(|| provider_type.clone());
-    let presentation = prop_str(account_props, "PresentationIdentity");
-    let attention_needed = prop_bool(account_props, "AttentionNeeded").unwrap_or(false);
-    let mail_disabled = prop_bool(account_props, "MailDisabled").unwrap_or(true);
-    let cal_disabled = prop_bool(account_props, "CalendarDisabled").unwrap_or(true);
-    let contacts_disabled = prop_bool(account_props, "ContactsDisabled").unwrap_or(true);
-    let todo_disabled = prop_bool(account_props, "TodoDisabled").unwrap_or(true);
-
-    let mail_props = interfaces.get(MAIL_IFACE);
-    let (imap_host, imap_port, imap_use_tls, imap_username, mail_email) =
-        parse_mail_props(mail_props, mail_disabled);
-
-    let caldav_url = if cal_disabled {
-        None
-    } else {
-        interfaces
-            .get(CALENDAR_IFACE)
-            .and_then(|p| prop_str(p, "Uri"))
-            .filter(|u| !u.is_empty())
-    };
-    let carddav_url = if contacts_disabled {
-        None
-    } else {
-        interfaces
-            .get(CONTACTS_IFACE)
-            .and_then(|p| prop_str(p, "Uri"))
-            .filter(|u| !u.is_empty())
-    };
-
-    let auth_kind = if interfaces.contains_key(OAUTH2_IFACE) {
-        GoaAuthKind::OAuth2
-    } else if interfaces.contains_key(PASSWORD_IFACE) {
-        GoaAuthKind::Password
-    } else {
-        GoaAuthKind::None
-    };
-    let google_tasks_enabled = provider_type.eq_ignore_ascii_case("google")
-        && !todo_disabled
-        && auth_kind == GoaAuthKind::OAuth2;
-
-    let email = mail_email.or(presentation.clone());
-    let name = match &email {
-        Some(addr) => format!("{provider_name} ({addr})"),
-        None => provider_name,
-    };
-
-    let capabilities = AccountCapabilities {
-        mail: imap_host.is_some(),
-        calendar: caldav_url.is_some(),
-        contacts: carddav_url.is_some(),
-        tasks: google_tasks_enabled || caldav_url.is_some(),
-    };
-
-    Some(GoaAccountRecord {
-        summary: AccountSummary {
-            id,
-            name,
-            provider: provider_type,
-            email,
-            source: AccountSource::GnomeOnlineAccounts,
-            attention_needed,
-            capabilities,
-        },
-        object_path: object_path.to_string(),
-        auth_kind,
-        imap_host,
-        imap_port,
-        imap_use_tls,
-        imap_username,
-        caldav_url,
-        carddav_url,
-        google_tasks_enabled,
-    })
-}
-
-fn parse_mail_props(
-    mail_props: Option<&HashMap<String, OwnedValue>>,
-    mail_disabled: bool,
-) -> (Option<String>, u16, bool, Option<String>, Option<String>) {
-    let Some(props) = mail_props else {
-        return (None, 993, true, None, None);
-    };
-    let email = prop_str(props, "EmailAddress").filter(|s| !s.is_empty());
-    let supported = prop_bool(props, "ImapSupported").unwrap_or(false);
-    if mail_disabled || !supported {
-        return (None, 993, true, None, email);
-    }
-    let raw_host = prop_str(props, "ImapHost").filter(|s| !s.is_empty());
-    let use_ssl = prop_bool(props, "ImapUseSsl").unwrap_or(true);
-    let username = prop_str(props, "ImapUserName").filter(|s| !s.is_empty());
-    let (host, port) = match raw_host {
-        Some(h) => split_host_port(&h, if use_ssl { 993 } else { 143 }),
-        None => (None, 993),
-    };
-    (host, port, use_ssl, username, email)
-}
-
-/// Splits an optional `host:port` string while preserving bare hostnames and IPv6 literals.
-#[must_use]
-pub fn split_host_port(raw: &str, default_port: u16) -> (Option<String>, u16) {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return (None, default_port);
-    }
-    if let Some((h, p)) = trimmed.rsplit_once(':')
-        && !h.contains(':')
-        && let Ok(port) = p.parse::<u16>()
-    {
-        return (Some(h.to_string()), port);
-    }
-    (Some(trimmed.to_string()), default_port)
-}
-
-fn prop_str(props: &HashMap<String, OwnedValue>, key: &str) -> Option<String> {
-    let val = props.get(key)?;
-    <&str>::try_from(val).ok().map(ToString::to_string)
-}
-
-fn prop_bool(props: &HashMap<String, OwnedValue>, key: &str) -> Option<bool> {
-    let val = props.get(key)?;
-    bool::try_from(val).ok()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn splits_host_and_optional_port() {
-        assert_eq!(
-            split_host_port("imap.gmail.com", 993),
-            (Some("imap.gmail.com".to_string()), 993)
-        );
-        assert_eq!(
-            split_host_port("mail.example.com:1993", 993),
-            (Some("mail.example.com".to_string()), 1993)
-        );
-        assert_eq!(split_host_port("   ", 993), (None, 993));
     }
 }

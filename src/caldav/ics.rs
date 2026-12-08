@@ -203,7 +203,12 @@ fn format_ical_datetime(raw: &str, params: &[&str]) -> (String, bool) {
         return (format!("{}-{}-{}", &v[0..4], &v[4..6], &v[6..8]), true);
     }
 
-    if v.len() >= 15 && v.as_bytes().get(8) == Some(&b'T') {
+    let bytes = v.as_bytes();
+    if bytes.len() >= 15
+        && bytes[8] == b'T'
+        && bytes[..8].iter().all(u8::is_ascii_digit)
+        && bytes[9..15].iter().all(u8::is_ascii_digit)
+    {
         let base = format!(
             "{}-{}-{}T{}:{}:{}",
             &v[0..4],
@@ -315,5 +320,14 @@ END:VCALENDAR\r\n";
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].title, "Ship folio-mcp");
         assert_eq!(tasks[0].due.as_deref(), Some("2026-12-09T17:00:00Z"));
+    }
+
+    #[test]
+    fn handles_malformed_multibyte_utf8_datetime_without_panicking() {
+        // Byte index 8 is 'T', while byte index 4 falls inside a 2-byte UTF-8 character.
+        let ics = "BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nUID:bad-dt\r\nSUMMARY:Malformed\r\nDUE:aéééxTééééé\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+        let tasks = parse_vtodos(ics, "tasks-1", 4096);
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].due.as_deref(), Some("aéééxTééééé"));
     }
 }

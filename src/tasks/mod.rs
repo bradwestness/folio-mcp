@@ -1,12 +1,17 @@
 //! Unified Tasks client supporting Google Tasks REST API and CalDAV `VTODO` lists.
 
+pub mod write;
+
 use serde::Deserialize;
 
 use crate::caldav;
 use crate::error::{FolioError, Result};
 use crate::model::{HttpEndpoint, TaskItem, TaskListSummary};
 use crate::sanitize::sanitize_text;
-use crate::webdav::{apply_auth, build_http_client};
+use crate::webdav::{
+    MAX_RESOURCE_RESPONSE_BYTES, append_path_segments, apply_auth, build_http_client,
+    read_bounded_text, read_http_error, validate_path_segment,
+};
 
 #[derive(Debug, Deserialize)]
 struct GoogleTaskListsResponse {
@@ -49,7 +54,9 @@ pub async fn list_task_lists(
     let calendars = caldav::list_calendars(endpoint).await?;
     Ok(calendars
         .into_iter()
-        .filter(|c| c.components.is_empty() || c.components.iter().any(|k| k == "VTODO"))
+        .filter(|c| {
+            c.components.is_empty() || c.components.iter().any(|k| k.eq_ignore_ascii_case("VTODO"))
+        })
         .map(|c| TaskListSummary {
             id: c.id,
             name: c.name,
@@ -109,16 +116,10 @@ async fn list_google_task_lists(endpoint: &HttpEndpoint) -> Result<Vec<TaskListS
         .await
         .map_err(|err| FolioError::Protocol(format!("Google Tasks request failed: {err}")))?;
 
-    let status = resp.status();
-    let body = resp.text().await.map_err(|err| {
-        FolioError::Protocol(format!("failed reading Google Tasks response: {err}"))
-    })?;
-    if !status.is_success() {
-        let preview: String = body.chars().take(240).collect();
-        return Err(FolioError::Protocol(format!(
-            "Google Tasks API returned HTTP {status}: {preview}"
-        )));
+    if !resp.status().is_success() {
+        return Err(read_http_error("Google Tasks API", resp).await);
     }
+    let body = read_bounded_text(resp, MAX_RESOURCE_RESPONSE_BYTES, "Google Tasks").await?;
 
     let parsed: GoogleTaskListsResponse = serde_json::from_str(&body)
         .map_err(|err| FolioError::Parse(format!("invalid Google Tasks list JSON: {err}")))?;
@@ -140,12 +141,9 @@ async fn list_google_tasks(
     limit: usize,
     max_body_chars: usize,
 ) -> Result<Vec<TaskItem>> {
+    let safe_list = validate_path_segment(list_id, "task list_id")?;
     let client = build_http_client()?;
-    let url = format!(
-        "{}/lists/{}/tasks",
-        endpoint.base_url.trim_end_matches('/'),
-        url::form_urlencoded::byte_serialize(list_id.as_bytes()).collect::<String>()
-    );
+    let url = append_path_segments(&endpoint.base_url, &["lists", &safe_list, "tasks"])?;
     let show_completed = if include_completed { "true" } else { "false" };
     let resp = apply_auth(client.get(&url), &endpoint.auth)
         .query(&[
@@ -157,16 +155,10 @@ async fn list_google_tasks(
         .await
         .map_err(|err| FolioError::Protocol(format!("Google Tasks request failed: {err}")))?;
 
-    let status = resp.status();
-    let body = resp.text().await.map_err(|err| {
-        FolioError::Protocol(format!("failed reading Google Tasks response: {err}"))
-    })?;
-    if !status.is_success() {
-        let preview: String = body.chars().take(240).collect();
-        return Err(FolioError::Protocol(format!(
-            "Google Tasks API returned HTTP {status}: {preview}"
-        )));
+    if !resp.status().is_success() {
+        return Err(read_http_error("Google Tasks API", resp).await);
     }
+    let body = read_bounded_text(resp, MAX_RESOURCE_RESPONSE_BYTES, "Google Tasks").await?;
 
     let parsed: GoogleTasksResponse = serde_json::from_str(&body)
         .map_err(|err| FolioError::Parse(format!("invalid Google Tasks items JSON: {err}")))?;

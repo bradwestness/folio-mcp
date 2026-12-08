@@ -75,6 +75,21 @@ pub struct ImapEndpoint {
     pub auth: AuthMethod,
 }
 
+/// Resolved connection parameters for an account's outbound SMTP server.
+#[derive(Debug, Clone)]
+pub struct SmtpEndpoint {
+    /// SMTP hostname (e.g. `smtp.gmail.com`).
+    pub host: String,
+    /// SMTP TCP port (`465` for implicit TLS, `587` for STARTTLS).
+    pub port: u16,
+    /// Use implicit TLS on connect (port 465). When `false`, upgrades via `STARTTLS`.
+    pub use_implicit_tls: bool,
+    /// Sender email address for `MAIL FROM` and the `From` header.
+    pub from_address: String,
+    /// Resolved authentication material.
+    pub auth: AuthMethod,
+}
+
 /// Resolved connection parameters for an HTTP DAV or REST endpoint.
 #[derive(Debug, Clone)]
 pub struct HttpEndpoint {

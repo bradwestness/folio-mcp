@@ -5,14 +5,16 @@ use serde_json::{Value, json};
 use crate::accounts::AccountManager;
 use crate::caldav;
 use crate::carddav;
+use crate::config::WritesConfig;
 use crate::error::{FolioError, Result};
 use crate::mail;
 use crate::mail::mime::MailSearchQuery;
+use crate::mcp::write_tools::{dispatch_write_tool, is_write_tool, write_tool_definitions};
 use crate::tasks;
 
-/// Returns the MCP `tools/list` JSON array for all read-only PIM tools.
+/// Returns the MCP `tools/list` JSON array for all read-only tools plus any enabled write tools.
 #[must_use]
-pub fn tool_definitions() -> Vec<Value> {
+pub fn tool_definitions(writes: &WritesConfig) -> Vec<Value> {
     let ro = read_only_annotations();
     let mut tools = vec![json!({
         "name": "list_accounts",
@@ -28,11 +30,15 @@ pub fn tool_definitions() -> Vec<Value> {
     tools.extend(calendar_tool_definitions(&ro));
     tools.extend(contacts_tool_definitions(&ro));
     tools.extend(tasks_tool_definitions(&ro));
+    tools.extend(write_tool_definitions(writes));
     tools
 }
 
 /// Dispatches an MCP `tools/call` invocation and returns a serialized JSON payload.
 pub async fn dispatch_tool(manager: &AccountManager, name: &str, args: &Value) -> Result<Value> {
+    if is_write_tool(name) {
+        return dispatch_write_tool(manager, name, args).await;
+    }
     match name {
         "list_accounts" => {
             let accounts = manager.list_accounts().await?;

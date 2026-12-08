@@ -21,12 +21,57 @@ pub struct AppConfig {
     /// Global safety & output limits.
     #[serde(default)]
     pub safety: SafetyConfig,
+    /// Opt-in write permissions (all disabled by default).
+    #[serde(default)]
+    pub writes: WritesConfig,
     /// Discovery toggles and account filters.
     #[serde(default)]
     pub discovery: DiscoveryConfig,
     /// Optional manually configured accounts (works on any OS without GOA).
     #[serde(default)]
     pub accounts: Vec<ManualAccountConfig>,
+}
+
+/// Granular opt-in write scopes (strictly disabled by default).
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WritesConfig {
+    /// Allow creating IMAP drafts (`create_draft`).
+    #[serde(default)]
+    pub drafts: bool,
+    /// Allow reversible mail triage (`triage_message`).
+    #[serde(default)]
+    pub triage: bool,
+    /// Allow creating/deleting calendar events (`create_event`, `delete_event`).
+    #[serde(default)]
+    pub calendar: bool,
+    /// Allow creating/completing tasks (`create_task`, `complete_task`).
+    #[serde(default)]
+    pub tasks: bool,
+    /// Allow creating contacts (`create_contact`).
+    #[serde(default)]
+    pub contacts: bool,
+    /// Allow sending outbound email via SMTP (`send_email`).
+    #[serde(default)]
+    pub send: bool,
+}
+
+impl WritesConfig {
+    /// Enables all low-blast-radius/reversible write scopes (`drafts`, `triage`, `calendar`,
+    /// `tasks`, `contacts`) while keeping outbound `send` disabled.
+    pub fn enable_safe_writes(&mut self) {
+        self.drafts = true;
+        self.triage = true;
+        self.calendar = true;
+        self.tasks = true;
+        self.contacts = true;
+    }
+
+    /// Returns `true` if any write capability is enabled.
+    #[must_use]
+    pub const fn any_enabled(&self) -> bool {
+        self.drafts || self.triage || self.calendar || self.tasks || self.contacts || self.send
+    }
 }
 
 /// Safety and truncation limits applied to all MCP responses.
@@ -125,6 +170,13 @@ pub struct ManualAccountConfig {
     pub imap_port: u16,
     /// IMAP username (defaults to `email`).
     pub imap_username: Option<String>,
+    /// Optional SMTP server host (e.g. `smtp.fastmail.com`) for `--allow-send`.
+    pub smtp_host: Option<String>,
+    /// SMTP server port (defaults to `465` implicit TLS).
+    #[serde(default = "default_smtp_port")]
+    pub smtp_port: u16,
+    /// Optional SMTP username (defaults to `imap_username` / `email`).
+    pub smtp_username: Option<String>,
     /// Optional CalDAV base URL.
     pub caldav_url: Option<String>,
     /// Optional CalDAV username (defaults to `imap_username` / `email`).
@@ -141,20 +193,26 @@ pub fn default_config_path() -> Option<PathBuf> {
     dirs::config_dir().map(|dir| dir.join("folio-mcp").join("config.toml"))
 }
 
-/// Loads configuration from `path` (or the default path), returning defaults if absent.
+/// Loads configuration from an explicit `path` (failing closed if missing) or the default
+/// user config path (returning defaults when the default file is absent).
 pub fn load_config(path: Option<&Path>) -> Result<AppConfig> {
-    let resolved = match path {
-        Some(p) => Some(p.to_path_buf()),
-        None => default_config_path(),
+    let file_path = if let Some(p) = path {
+        if !p.exists() {
+            return Err(FolioError::Config(format!(
+                "config file not found: {}",
+                p.display()
+            )));
+        }
+        p.to_path_buf()
+    } else {
+        let Some(default_path) = default_config_path() else {
+            return Ok(AppConfig::default());
+        };
+        if !default_path.exists() {
+            return Ok(AppConfig::default());
+        }
+        default_path
     };
-
-    let Some(file_path) = resolved else {
-        return Ok(AppConfig::default());
-    };
-
-    if !file_path.exists() {
-        return Ok(AppConfig::default());
-    }
 
     let raw = std::fs::read_to_string(&file_path).map_err(|err| {
         FolioError::Config(format!("failed to read {}: {err}", file_path.display()))
@@ -179,6 +237,10 @@ const fn default_true() -> bool {
 
 const fn default_imap_port() -> u16 {
     993
+}
+
+const fn default_smtp_port() -> u16 {
+    465
 }
 
 #[cfg(test)]
@@ -217,5 +279,15 @@ mod tests {
         assert_eq!(parsed.safety.max_results, 40);
         assert_eq!(parsed.accounts.len(), 1);
         assert_eq!(parsed.accounts[0].imap_port, 993);
+    }
+
+    #[test]
+    fn explicit_missing_config_path_fails_closed() {
+        let missing = std::env::temp_dir().join(format!(
+            "folio-mcp-missing-config-{}.toml",
+            std::process::id()
+        ));
+        let err = load_config(Some(&missing)).expect_err("missing explicit --config must error");
+        assert!(matches!(err, FolioError::Config(_)));
     }
 }
