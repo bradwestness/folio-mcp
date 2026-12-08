@@ -4,7 +4,6 @@ This is a forward-looking roadmap in **Now / Next / Later** order. Completed wor
 
 ## Now
 
-- **Recurring iCalendar Event Expansion (`RRULE`)** — Expand recurring `VEVENT` rules (`DAILY`, `WEEKLY`, `MONTHLY`, `EXDATE`, `RECURRENCE-ID`) within requested date windows so recurring meetings always appear accurately in `list_events`.
 - **Linux Evolution Data Server (EDS) Local Cache Adapter** — Optional instant offline Calendar & Contacts queries via `evolution-calendar-factory` / `evolution-addressbook-factory` over D-Bus alongside direct CalDAV/CardDAV.
 
 ## Next

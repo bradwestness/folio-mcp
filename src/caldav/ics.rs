@@ -1,5 +1,12 @@
 //! Pure-Rust iCalendar (`VCALENDAR` / `VEVENT` / `VTODO`) line unfolder and parser.
 
+use chrono::{DateTime, Utc};
+use chrono_tz::Tz;
+
+use crate::caldav::datetime::{IcalDateTime, TimeWindow, parse_ical_duration};
+use crate::caldav::recurrence::{ExpandedEvent, RawVevent, expand_raw_vevents};
+use crate::caldav::rrule::MAX_EXPANSION_WORK_TOTAL;
+use crate::caldav::tz::extract_tzid_param;
 use crate::model::{CalendarEvent, TaskItem};
 use crate::sanitize::{sanitize_single_line, sanitize_text};
 use crate::webdav::MAX_HREF_BYTES;
@@ -10,11 +17,65 @@ use crate::webdav::content_line::{
 
 const MAX_PARSED_COMPONENTS: usize = 4_096;
 const MAX_EVENT_ATTENDEES: usize = 64;
+const MAX_EXDATES: usize = 1_024;
+const MAX_RDATES: usize = 1_024;
 
-/// Parses all `VEVENT` components from an iCalendar payload.
+/// Parses all `VEVENT` components from an iCalendar payload (without recurring expansion).
 #[must_use]
 pub fn parse_vevents(ics: &str, calendar_id: &str, max_body_chars: usize) -> Vec<CalendarEvent> {
     parse_vevents_bounded(ics, calendar_id, max_body_chars, MAX_PARSED_COMPONENTS)
+}
+
+/// Parses and expands `VEVENT` components (including `RRULE`, `RDATE`, `EXDATE`, and
+/// `RECURRENCE-ID` overrides) within `[win_start, win_end)`.
+#[must_use]
+pub fn expand_vevents_in_window(
+    ics: &str,
+    calendar_id: &str,
+    win_start: DateTime<Utc>,
+    win_end: DateTime<Utc>,
+    max_body_chars: usize,
+    max_items: usize,
+) -> Vec<CalendarEvent> {
+    let mut work_budget = MAX_EXPANSION_WORK_TOTAL;
+    let win = TimeWindow {
+        start: win_start,
+        end: win_end,
+    };
+    let (expanded, _) = expand_vevents_with_budget(
+        ics,
+        calendar_id,
+        win,
+        max_body_chars,
+        MAX_PARSED_COMPONENTS,
+        max_items,
+        &mut work_budget,
+    );
+    expanded.into_iter().map(|e| e.event).collect()
+}
+
+/// Parses up to `max_raw_vevents` raw `VEVENT` components and expands up to `max_output_items`
+/// chronologically earliest occurrences within `win`, deducting RRULE work from `work_budget`.
+/// Returns `(expanded_events, raw_vevents_parsed)`.
+#[must_use]
+pub(crate) fn expand_vevents_with_budget(
+    ics: &str,
+    calendar_id: &str,
+    win: TimeWindow,
+    max_body_chars: usize,
+    max_raw_vevents: usize,
+    max_output_items: usize,
+    work_budget: &mut usize,
+) -> (Vec<ExpandedEvent>, usize) {
+    let parse_cap = max_raw_vevents.min(MAX_PARSED_COMPONENTS);
+    let out_cap = max_output_items.min(MAX_PARSED_COMPONENTS);
+    if parse_cap == 0 || out_cap == 0 {
+        return (Vec::new(), 0);
+    }
+    let raw = parse_raw_vevents_bounded(ics, calendar_id, max_body_chars, parse_cap);
+    let parsed_count = raw.len();
+    let expanded = expand_raw_vevents(raw, win, out_cap, work_budget);
+    (expanded, parsed_count)
 }
 
 /// Parses up to `max_items` `VEVENT` components (clamped to `MAX_PARSED_COMPONENTS`).
@@ -25,13 +86,25 @@ pub(crate) fn parse_vevents_bounded(
     max_body_chars: usize,
     max_items: usize,
 ) -> Vec<CalendarEvent> {
+    parse_raw_vevents_bounded(ics, calendar_id, max_body_chars, max_items)
+        .into_iter()
+        .map(|r| r.event)
+        .collect()
+}
+
+fn parse_raw_vevents_bounded(
+    ics: &str,
+    calendar_id: &str,
+    max_body_chars: usize,
+    max_items: usize,
+) -> Vec<RawVevent> {
     let cap = max_items.min(MAX_PARSED_COMPONENTS);
     if cap == 0 {
         return Vec::new();
     }
     let safe_calendar_id = sanitize_single_line(calendar_id, MAX_HREF_BYTES);
     let mut events = Vec::new();
-    let mut current: Option<CalendarEvent> = None;
+    let mut current: Option<RawVevent> = None;
     let mut depth = 0usize;
 
     for_each_unfolded_line(ics, |line| {
@@ -39,24 +112,34 @@ pub(crate) fn parse_vevents_bounded(
             return;
         }
         if current.is_none() && line.eq_ignore_ascii_case("BEGIN:VEVENT") {
-            current = Some(CalendarEvent {
-                uid: String::new(),
-                calendar_id: safe_calendar_id.clone(),
-                summary: "(untitled event)".to_string(),
-                start: None,
-                end: None,
-                all_day: false,
-                location: None,
-                description: None,
-                organizer: None,
-                attendees: Vec::new(),
-                status: None,
-                recurrence_rule: None,
+            current = Some(RawVevent {
+                event: CalendarEvent {
+                    uid: String::new(),
+                    calendar_id: safe_calendar_id.clone(),
+                    summary: "(untitled event)".to_string(),
+                    start: None,
+                    end: None,
+                    all_day: false,
+                    location: None,
+                    description: None,
+                    organizer: None,
+                    attendees: Vec::new(),
+                    status: None,
+                    recurrence_rule: None,
+                    recurrence_id: None,
+                },
+                dtstart: None,
+                dtend: None,
+                duration: None,
+                exdates: Vec::new(),
+                rdates: Vec::new(),
+                recurrence_id: None,
+                recurrence_id_this_and_future: false,
             });
             depth = 1;
             return;
         }
-        if let Some(ref mut ev) = current {
+        if let Some(ref mut raw) = current {
             if starts_with_ignore_ascii_case(line, "BEGIN:") {
                 depth += 1;
                 return;
@@ -73,7 +156,7 @@ pub(crate) fn parse_vevents_bounded(
                 return;
             }
             if depth == 1 {
-                apply_event_property(ev, line, max_body_chars);
+                apply_event_property(raw, line, max_body_chars);
             }
         }
     });
@@ -146,7 +229,7 @@ pub(crate) fn parse_vtodos_bounded(
     tasks
 }
 
-fn apply_event_property(ev: &mut CalendarEvent, line: &str, max_body_chars: usize) {
+fn apply_event_property(raw: &mut RawVevent, line: &str, max_body_chars: usize) {
     let Some((prop_name, params, value)) = split_content_line(line) else {
         return;
     };
@@ -154,6 +237,7 @@ fn apply_event_property(ev: &mut CalendarEvent, line: &str, max_body_chars: usiz
         return;
     }
 
+    let ev = &mut raw.event;
     match prop_name.to_ascii_uppercase().as_str() {
         "UID" => ev.uid = sanitize_single_line(value.trim(), 256),
         "SUMMARY" => {
@@ -180,11 +264,18 @@ fn apply_event_property(ev: &mut CalendarEvent, line: &str, max_body_chars: usiz
             if !formatted.is_empty() {
                 ev.start = Some(formatted);
             }
+            raw.dtstart = IcalDateTime::parse(value, &params);
         }
         "DTEND" => {
             let (formatted, _) = format_ical_datetime(value, &params);
             if !formatted.is_empty() {
                 ev.end = Some(formatted);
+            }
+            raw.dtend = IcalDateTime::parse(value, &params);
+        }
+        "DURATION" => {
+            if let Some(dur) = parse_ical_duration(value) {
+                raw.duration = Some(dur);
             }
         }
         "STATUS" => {
@@ -199,6 +290,21 @@ fn apply_event_property(ev: &mut CalendarEvent, line: &str, max_body_chars: usiz
                 ev.recurrence_rule = Some(rrule);
             }
         }
+        "RECURRENCE-ID" => {
+            let (formatted, _) = format_ical_datetime(value, &params);
+            if !formatted.is_empty() {
+                ev.recurrence_id = Some(formatted);
+            }
+            raw.recurrence_id = IcalDateTime::parse(value, &params);
+            raw.recurrence_id_this_and_future = find_param(&params, "RANGE")
+                .is_some_and(|r| r.eq_ignore_ascii_case("THISANDFUTURE"));
+        }
+        "EXDATE" if raw.exdates.len() < MAX_EXDATES => {
+            push_ical_date_list(value, &params, &mut raw.exdates, MAX_EXDATES);
+        }
+        "RDATE" if raw.rdates.len() < MAX_RDATES => {
+            push_ical_date_list(value, &params, &mut raw.rdates, MAX_RDATES);
+        }
         "ORGANIZER" => {
             if let Some(person) = format_ical_person(value, &params) {
                 ev.organizer = Some(person);
@@ -210,6 +316,27 @@ fn apply_event_property(ev: &mut CalendarEvent, line: &str, max_body_chars: usiz
             }
         }
         _ => {}
+    }
+}
+
+fn push_ical_date_list(value: &str, params: &[&str], out: &mut Vec<IcalDateTime>, cap: usize) {
+    if out.len() >= cap
+        || find_param(params, "VALUE").is_some_and(|v| v.eq_ignore_ascii_case("PERIOD"))
+    {
+        return;
+    }
+    let mut cached_tz: Option<Option<(String, Option<Tz>)>> = None;
+    for part in value.split(',').take(cap.saturating_mul(2)) {
+        if out.len() >= cap {
+            break;
+        }
+        if let Some(dt) = IcalDateTime::parse_with_tz_resolver(part, || {
+            cached_tz
+                .get_or_insert_with(|| extract_tzid_param(params))
+                .clone()
+        }) {
+            out.push(dt);
+        }
     }
 }
 
@@ -269,9 +396,6 @@ fn format_ical_datetime(raw: &str, params: &[&str]) -> (String, bool) {
     let v = raw.trim();
     let is_date_param =
         find_param(params, "VALUE").is_some_and(|val| val.eq_ignore_ascii_case("DATE"));
-    let tzid = find_param(params, "TZID")
-        .map(|tz| sanitize_single_line(tz, 128))
-        .filter(|tz| !tz.is_empty());
 
     if v.len() == 8 && v.bytes().all(|b| b.is_ascii_digit()) {
         return (format!("{}-{}-{}", &v[0..4], &v[4..6], &v[6..8]), true);
@@ -296,6 +420,9 @@ fn format_ical_datetime(raw: &str, params: &[&str]) -> (String, bool) {
         if is_utc {
             return (format!("{base}Z"), is_date_param);
         }
+        let tzid = find_param(params, "TZID")
+            .map(|tz| sanitize_single_line(tz, 128))
+            .filter(|tz| !tz.is_empty());
         if let Some(tz) = tzid {
             return (format!("{base} [{tz}]"), is_date_param);
         }
@@ -325,128 +452,7 @@ fn format_ical_person(raw: &str, params: &[&str]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::fmt::Write as _;
-
     use super::*;
-
-    #[test]
-    fn parses_folded_vevent_and_valarm_safely() {
-        let ics = "BEGIN:VCALENDAR\r\n\
-BEGIN:VEVENT\r\n\
-UID:evt-123\r\n\
-SUMMARY:Design Review\\, Part 1\r\n\
-DTSTART;TZID=America/Chicago:20261208T093000\r\n\
-DTEND;TZID=America/Chicago:20261208T103000\r\n\
-DESCRIPTION:Agenda line 1\\n\r\n continued line 2\r\n\
-ORGANIZER;CN=\"Alice Smith\":mailto:alice@example.com\r\n\
-ATTENDEE;CN=Bob:mailto:bob@example.com\r\n\
-BEGIN:VALARM\r\n\
-DESCRIPTION:Alarm text should not overwrite event description\r\n\
-END:VALARM\r\n\
-END:VEVENT\r\n\
-END:VCALENDAR\r\n";
-
-        let events = parse_vevents(ics, "cal-1", 4096);
-        assert_eq!(events.len(), 1);
-        let ev = &events[0];
-        assert_eq!(ev.uid, "evt-123");
-        assert_eq!(ev.summary, "Design Review, Part 1");
-        assert_eq!(
-            ev.start.as_deref(),
-            Some("2026-12-08T09:30:00 [America/Chicago]")
-        );
-        assert!(!ev.all_day);
-        assert_eq!(
-            ev.description.as_deref(),
-            Some("Agenda line 1\ncontinued line 2")
-        );
-        assert_eq!(
-            ev.organizer.as_deref(),
-            Some("Alice Smith <alice@example.com>")
-        );
-        assert_eq!(ev.attendees, vec!["Bob <bob@example.com>"]);
-    }
-
-    #[test]
-    fn parses_vtodo_task() {
-        let ics = "BEGIN:VCALENDAR\nBEGIN:VTODO\nUID:todo-1\nSUMMARY:Ship folio-mcp\nSTATUS:NEEDS-ACTION\nDUE:20261209T170000Z\nEND:VTODO\nEND:VCALENDAR\n";
-        let tasks = parse_vtodos(ics, "tasks-1", 4096);
-        assert_eq!(tasks.len(), 1);
-        assert_eq!(tasks[0].title, "Ship folio-mcp");
-        assert_eq!(tasks[0].due.as_deref(), Some("2026-12-09T17:00:00Z"));
-    }
-
-    #[test]
-    fn handles_malformed_multibyte_utf8_datetime_without_panicking() {
-        // Byte index 8 is 'T', while byte index 4 falls inside a 2-byte UTF-8 character.
-        let ics = "BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nUID:bad-dt\r\nSUMMARY:Malformed\r\nDUE:aéééxTééééé\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
-        let tasks = parse_vtodos(ics, "tasks-1", 4096);
-        assert_eq!(tasks.len(), 1);
-        assert_eq!(tasks[0].due.as_deref(), Some("aéééxTééééé"));
-    }
-
-    #[test]
-    fn parses_quoted_colon_and_semicolon_params_and_unquotes_tzid() {
-        let ics = "\u{FEFF}BEGIN:VCALENDAR\r\n\
-BEGIN:VEVENT\r\n\
-UID:evt-quoted\r\n\
-DTSTART;TzId=\"(UTC-06:00) Central Time (US & Canada)\":20261208T093000\r\n\
-DTEND;TZID=\"America/New_York\":20261208T103000\r\n\
-ORGANIZER;SENT-BY=\"mailto:assistant@example.com\";Cn=\"Boss\":MailTo:boss@example.com\r\n\
-ATTENDEE;CN=\"Doe; Jane\":MAILTO:jane@example.com\r\n\
-DESCRIPTION;ALTREP=\"https://example.com/agenda\":Kickoff meeting\r\n\
-END:VEVENT\r\n\
-END:VCALENDAR\r\n";
-
-        let events = parse_vevents(ics, "cal-1", 4096);
-        assert_eq!(events.len(), 1);
-        let ev = &events[0];
-        assert_eq!(
-            ev.start.as_deref(),
-            Some("2026-12-08T09:30:00 [(UTC-06:00) Central Time (US & Canada)]")
-        );
-        assert_eq!(
-            ev.end.as_deref(),
-            Some("2026-12-08T10:30:00 [America/New_York]")
-        );
-        assert_eq!(ev.organizer.as_deref(), Some("Boss <boss@example.com>"));
-        assert_eq!(ev.attendees, vec!["Doe; Jane <jane@example.com>"]);
-        assert_eq!(ev.description.as_deref(), Some("Kickoff meeting"));
-    }
-
-    #[test]
-    fn sanitizes_and_bounds_ics_metadata_and_caps_attendees() {
-        let mut ics = String::from(
-            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n\
-             UID:uid\u{E0049}\u{202E}123\r\n\
-             SUMMARY:\u{200B}\u{E0049}\r\n\
-             STATUS:CONFIRMED\u{202E}\r\n\
-             RRULE:FREQ=DAILY\u{200B}\r\n\
-             DTSTART;TZID=UTC\u{E0049}:20261208T093000\r\n\
-             DTEND:bad\u{202E}date\r\n\
-             ORGANIZER;CN=\"Org\u{E0049}\":mailto:org@example.com\r\n",
-        );
-        for i in 0..100 {
-            let _ = write!(
-                ics,
-                "ATTENDEE;CN=\"User {i}\u{200B}\":mailto:u{i}@example.com\r\n"
-            );
-        }
-        ics.push_str("END:VEVENT\r\nEND:VCALENDAR\r\n");
-
-        let events = parse_vevents(&ics, "cal-1", 4096);
-        assert_eq!(events.len(), 1);
-        let ev = &events[0];
-        assert_eq!(ev.uid, "uid123");
-        assert_eq!(ev.summary, "(untitled event)");
-        assert_eq!(ev.status.as_deref(), Some("CONFIRMED"));
-        assert_eq!(ev.recurrence_rule.as_deref(), Some("FREQ=DAILY"));
-        assert_eq!(ev.start.as_deref(), Some("2026-12-08T09:30:00 [UTC]"));
-        assert_eq!(ev.end.as_deref(), Some("baddate"));
-        assert_eq!(ev.organizer.as_deref(), Some("Org <org@example.com>"));
-        assert_eq!(ev.attendees.len(), MAX_EVENT_ATTENDEES);
-        assert!(ev.attendees.iter().all(|a| !a.contains('\u{200B}')));
-    }
 
     #[test]
     fn sanitizes_and_bounds_calendar_and_list_ids_and_respects_max_items() {

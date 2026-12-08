@@ -62,7 +62,7 @@ Discovers all CalDAV calendars accessible on the account (`id`, `name`, `descrip
 - `account` *(string, required)*
 
 ### `list_events`
-Queries `VEVENT` entries within `[start, end]` using CalDAV `calendar-query` `REPORT`.
+Queries `VEVENT` entries within `[start, end]` using CalDAV `calendar-query` `REPORT` and expands recurring series (`RRULE`, `RDATE`, `EXDATE`, `RECURRENCE-ID`, `DURATION`, and IANA timezone DST rules) into concrete occurrences sorted chronologically.
 
 - `account` *(string, required)*
 - `calendar_id` *(string, optional)* — Defaults to the first `VEVENT`-capable calendar

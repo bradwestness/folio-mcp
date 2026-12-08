@@ -323,7 +323,7 @@ fn calendar_tool_definitions(ro: &Value) -> Vec<Value> {
         }),
         json!({
             "name": "list_events",
-            "description": "List calendar events within a date/time window (defaults to the next 7 days).",
+            "description": "List calendar events within a date/time window (defaults to the next 7 days), expanding recurring RRULE/RDATE/EXDATE/RECURRENCE-ID series into concrete occurrences.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

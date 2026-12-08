@@ -160,6 +160,7 @@ pub fn build_vevent_ics(
         attendees,
         status: Some("CONFIRMED".to_string()),
         recurrence_rule: None,
+        recurrence_id: None,
     };
 
     Ok((ics, event))

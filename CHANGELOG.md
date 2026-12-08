@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+
+### Added
+- **Recurring iCalendar event expansion (`RRULE` / `RDATE` / `EXDATE` / `RECURRENCE-ID`):**
+  - Pure-Rust RFC 5545 recurrence expander (`src/caldav/{datetime,rrule,recurrence}.rs`) supporting `DAILY`, `WEEKLY`, `MONTHLY`, and `YEARLY` frequencies with `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY` (including ordinals like `2TU` and `-1FR`), `BYMONTHDAY` (including `-1` last-day-of-month), `BYMONTH`, `BYSETPOS`, and `WKST`.
+  - Pure-Rust IANA timezone resolution (`chrono-tz` plus common Windows TZID aliases) preserving local wall-clock meeting times across Spring/Fall DST transitions and sorting mixed-timezone events chronologically in `list_events`.
+  - Support for `DURATION`, `EXDATE`, `RDATE`, and `RECURRENCE-ID` overrides (rescheduled, modified, cancelled, and `RANGE=THISANDFUTURE` instances), exposing optional `recurrence_id` on `CalendarEvent`.
+  - O(1) period fast-forward for multi-year unbounded series plus strict iteration and collection bounds to prevent CPU/memory DoS.
+
 ## [0.2.7] - 2026-12-08
 
 ### Security & Reliability
