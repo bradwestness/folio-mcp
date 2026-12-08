@@ -42,6 +42,27 @@ fn install_sh_avoids_bash4_syntax_and_local_exit_traps() {
         script.contains("if [[ $# -gt 0 ]]; then\n    main \"$@\"\n  else"),
         "scripts/install.sh must guard `main \"$@\"` with `$# -gt 0` for macOS Bash 3.2 `set -u` compatibility"
     );
+
+    // Every top-level UPPER_CASE variable declared in scripts/install.sh must be read
+    // somewhere in the script (prevents ShellCheck SC2034 failures in Linux/macOS CI).
+    for line in script.lines() {
+        let Some((lhs, _rhs)) = line.split_once('=') else {
+            continue;
+        };
+        if !lhs.is_empty()
+            && lhs
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+            && lhs.as_bytes()[0].is_ascii_uppercase()
+        {
+            let plain_ref = format!("${lhs}");
+            let braced_ref = format!("${{{lhs}");
+            assert!(
+                script.contains(&plain_ref) || script.contains(&braced_ref),
+                "top-level variable `{lhs}` in scripts/install.sh is never read (would fail ShellCheck SC2034)"
+            );
+        }
+    }
 }
 
 #[test]
@@ -72,6 +93,20 @@ fn install_ps1_is_powershell_5_1_compatible() {
     assert!(
         script.contains(".Replace('/', '\\')"),
         "scripts/install.ps1 must normalize internal '/' separators to '\\' when comparing Windows PATH entries"
+    );
+    assert!(
+        !script.contains("$TargetVersion"),
+        "scripts/install.ps1 must not keep dead $TargetVersion assignments"
+    );
+    assert!(
+        script.contains("if ($installedOk -and $null -ne $backup"),
+        "Install-BinaryAtomic must only delete $backup in finally after replacement succeeded"
+    );
+    assert!(
+        script.contains("function Invoke-CargoInstall")
+            && script.contains("function Get-VerifiedVersionOutput")
+            && script.contains("function Invoke-DoctorBestEffort"),
+        "scripts/install.ps1 must wrap native cargo/--version/doctor invocations in PowerShell 5.1-safe helpers"
     );
 }
 
@@ -344,16 +379,21 @@ mod unix_install_sh_tests {
         );
     }
 
-    fn prepare_mock_release_fixture(
+    fn prepare_mock_release_fixture_with_version(
         work: &Path,
         install_sh_path: &Path,
+        latest_tag: &str,
+        binary_version: &str,
+        fail_on_download: bool,
     ) -> (PathBuf, PathBuf, PathBuf) {
         let stage_dir = work.join("stage");
         fs::create_dir_all(&stage_dir).expect("create stage dir");
         let fake_bin = stage_dir.join("folio-mcp");
         fs::write(
             &fake_bin,
-            "#!/bin/sh\nif [ \"${1:-}\" = \"--version\" ]; then echo 'folio-mcp 0.1.0-mock'; else echo 'doctor ok'; fi\n",
+            format!(
+                "#!/bin/sh\nif [ \"${{1:-}}\" = \"--version\" ]; then echo 'folio-mcp {binary_version}'; else echo 'doctor ok'; fi\n"
+            ),
         )
         .expect("write fake binary");
         fs::set_permissions(&fake_bin, fs::Permissions::from_mode(0o755))
@@ -395,25 +435,42 @@ mod unix_install_sh_tests {
         let mock_bin = work.join("mock-bin");
         fs::create_dir_all(&mock_bin).expect("create mock-bin");
         let mock_curl = mock_bin.join("curl");
+        let download_action = if fail_on_download {
+            "printf 'unexpected download attempted for %s\\n' \"$url\" >&2; exit 99"
+        } else {
+            "cp \"$MOCK_ARCHIVE\" \"$out\""
+        };
+        let sums_action = if fail_on_download {
+            "printf 'unexpected sums download attempted for %s\\n' \"$url\" >&2; exit 99"
+        } else {
+            "cp \"$MOCK_SUMS\" \"$out\""
+        };
         fs::write(
             &mock_curl,
-            concat!(
-                "#!/bin/sh\n",
-                "out=''\nurl=''\n",
-                "while [ $# -gt 0 ]; do\n",
-                "  case \"$1\" in\n",
-                "    -o) out=\"$2\"; shift 2 ;;\n",
-                "    -H|--proto) shift 2 ;;\n",
-                "    -*) shift ;;\n",
-                "    *) url=\"$1\"; shift ;;\n",
-                "  esac\n",
-                "done\n",
-                "case \"$url\" in\n",
-                "  */releases/latest) printf '{\"tag_name\":\"v0.1.0\"}\\n' ;;\n",
-                "  *.tar.gz) cp \"$MOCK_ARCHIVE\" \"$out\" ;;\n",
-                "  *SHA256SUMS.txt) cp \"$MOCK_SUMS\" \"$out\" ;;\n",
-                "  *) printf 'unexpected url: %s\\n' \"$url\" >&2; exit 1 ;;\n",
-                "esac\n",
+            format!(
+                concat!(
+                    "#!/bin/sh\n",
+                    "out=''\nurl=''\nconfig_stdin=0\n",
+                    "while [ $# -gt 0 ]; do\n",
+                    "  case \"$1\" in\n",
+                    "    -o) out=\"$2\"; shift 2 ;;\n",
+                    "    -K|--config) if [ \"$2\" = \"-\" ]; then config_stdin=1; fi; shift 2 ;;\n",
+                    "    -H|--proto) shift 2 ;;\n",
+                    "    -*) shift ;;\n",
+                    "    *) url=\"$1\"; shift ;;\n",
+                    "  esac\n",
+                    "done\n",
+                    "if [ \"$config_stdin\" -eq 1 ]; then cat >/dev/null; fi\n",
+                    "case \"$url\" in\n",
+                    "  */releases/latest) printf '{{\"tag_name\":\"{latest_tag}\"}}\\n' ;;\n",
+                    "  *.tar.gz) {download_action} ;;\n",
+                    "  *SHA256SUMS.txt) {sums_action} ;;\n",
+                    "  *) printf 'unexpected url: %s\\n' \"$url\" >&2; exit 1 ;;\n",
+                    "esac\n",
+                ),
+                latest_tag = latest_tag,
+                download_action = download_action,
+                sums_action = sums_action,
             ),
         )
         .expect("write mock curl");
@@ -421,6 +478,19 @@ mod unix_install_sh_tests {
             .expect("chmod mock curl");
 
         (archive_path, sums_path, mock_bin)
+    }
+
+    fn prepare_mock_release_fixture(
+        work: &Path,
+        install_sh_path: &Path,
+    ) -> (PathBuf, PathBuf, PathBuf) {
+        prepare_mock_release_fixture_with_version(
+            work,
+            install_sh_path,
+            "v0.1.0",
+            "0.1.0-mock",
+            false,
+        )
     }
 
     #[test]
@@ -472,6 +542,218 @@ mod unix_install_sh_tests {
             "expected installed version log, got stderr: {stderr}"
         );
     }
+
+    #[test]
+    fn install_sh_skips_download_when_already_up_to_date() {
+        let install_sh_path = repo_root().join("scripts/install.sh");
+        let install_sh = fs::read(&install_sh_path).expect("read scripts/install.sh");
+        let work = TempDir::new().expect("create work tempdir");
+        let (archive_path, sums_path, mock_bin) = prepare_mock_release_fixture_with_version(
+            work.path(),
+            &install_sh_path,
+            "v0.2.0",
+            "0.2.0",
+            true,
+        );
+
+        let install_bin_dir = work.path().join("installed-bin");
+        fs::create_dir_all(&install_bin_dir).expect("create bin dir");
+        let existing_bin = install_bin_dir.join("folio-mcp");
+        fs::write(&existing_bin, "#!/bin/sh\necho 'folio-mcp 0.2.0'\n").expect("write existing");
+        fs::set_permissions(&existing_bin, fs::Permissions::from_mode(0o755))
+            .expect("chmod existing");
+
+        let path_env = format!(
+            "{}:{}",
+            mock_bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut child = Command::new("/bin/bash")
+            .env("PATH", path_env)
+            .env("FOLIO_MCP_BIN_DIR", &install_bin_dir)
+            .env("MOCK_ARCHIVE", &archive_path)
+            .env("MOCK_SUMS", &sums_path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn /bin/bash");
+        child
+            .stdin
+            .as_mut()
+            .expect("stdin pipe")
+            .write_all(&install_sh)
+            .expect("write script");
+        let out = child.wait_with_output().expect("wait");
+        assert!(
+            out.status.success(),
+            "already-up-to-date run must succeed without downloading, stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stderr.contains("Already up to date"),
+            "expected 'Already up to date' log, got stderr: {stderr}"
+        );
+        assert!(
+            !stdout.contains("mcpServers"),
+            "up-to-date run should not spam first-time MCP config snippet, got stdout: {stdout}"
+        );
+    }
+
+    #[test]
+    fn install_sh_upgrades_older_version_in_place_and_force_reinstalls() {
+        let install_sh_path = repo_root().join("scripts/install.sh");
+        let work = TempDir::new().expect("create work tempdir");
+        let (archive_path, sums_path, mock_bin) = prepare_mock_release_fixture_with_version(
+            work.path(),
+            &install_sh_path,
+            "v0.2.0",
+            "0.2.0",
+            false,
+        );
+
+        let install_bin_dir = work.path().join("installed-bin");
+        fs::create_dir_all(&install_bin_dir).expect("create bin dir");
+        let existing_bin = install_bin_dir.join("folio-mcp");
+        fs::write(&existing_bin, "#!/bin/sh\necho 'folio-mcp 0.1.0'\n").expect("write old bin");
+        fs::set_permissions(&existing_bin, fs::Permissions::from_mode(0o755))
+            .expect("chmod old bin");
+
+        let path_env = format!(
+            "{}:{}",
+            mock_bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        // 1. In-place upgrade from v0.1.0 -> v0.2.0.
+        let upgrade_out = Command::new("/bin/bash")
+            .arg(&install_sh_path)
+            .args(["--no-doctor"])
+            .env("PATH", &path_env)
+            .env("FOLIO_MCP_BIN_DIR", &install_bin_dir)
+            .env("MOCK_ARCHIVE", &archive_path)
+            .env("MOCK_SUMS", &sums_path)
+            .output()
+            .expect("run upgrade");
+        assert!(
+            upgrade_out.status.success(),
+            "upgrade failed: {}",
+            String::from_utf8_lossy(&upgrade_out.stderr)
+        );
+        let upgrade_stderr = String::from_utf8_lossy(&upgrade_out.stderr);
+        assert!(
+            upgrade_stderr.contains("Updating folio-mcp: v0.1.0 -> v0.2.0"),
+            "expected upgrade message, got: {upgrade_stderr}"
+        );
+        assert!(
+            upgrade_stderr.contains("Updated:"),
+            "expected Updated summary, got: {upgrade_stderr}"
+        );
+        let ver_out = Command::new(&existing_bin)
+            .arg("--version")
+            .output()
+            .expect("run upgraded binary");
+        assert_eq!(
+            String::from_utf8_lossy(&ver_out.stdout).trim(),
+            "folio-mcp 0.2.0"
+        );
+
+        // 2. --force reinstalls even when installed version already equals target tag.
+        let force_out = Command::new("/bin/bash")
+            .arg(&install_sh_path)
+            .args(["--force", "--no-doctor"])
+            .env("PATH", &path_env)
+            .env("FOLIO_MCP_BIN_DIR", &install_bin_dir)
+            .env("MOCK_ARCHIVE", &archive_path)
+            .env("MOCK_SUMS", &sums_path)
+            .output()
+            .expect("run force reinstall");
+        assert!(
+            force_out.status.success(),
+            "--force reinstall failed: {}",
+            String::from_utf8_lossy(&force_out.stderr)
+        );
+        let force_stderr = String::from_utf8_lossy(&force_out.stderr);
+        assert!(
+            force_stderr.contains("Reinstalling folio-mcp (v0.2.0)"),
+            "expected reinstall message, got: {force_stderr}"
+        );
+        assert!(
+            force_stderr.contains("Reinstalled:"),
+            "expected Reinstalled summary, got: {force_stderr}"
+        );
+    }
+
+    #[test]
+    fn install_sh_passes_gh_token_via_stdin_config_and_falls_back_on_auth_failure() {
+        let install_sh_path = repo_root().join("scripts/install.sh");
+        let work = TempDir::new().expect("create work tempdir");
+        let mock_bin = work.path().join("mock-bin");
+        fs::create_dir_all(&mock_bin).expect("create mock-bin");
+        let argv_log = work.path().join("curl-argv.log");
+        let stdin_log = work.path().join("curl-stdin.log");
+        let mock_curl = mock_bin.join("curl");
+        fs::write(
+            &mock_curl,
+            concat!(
+                "#!/bin/sh\n",
+                "printf '%s\\n' \"$*\" >> \"$ARGV_LOG\"\n",
+                "config_stdin=0\n",
+                "while [ $# -gt 0 ]; do\n",
+                "  case \"$1\" in\n",
+                "    -K|--config) if [ \"$2\" = \"-\" ]; then config_stdin=1; fi; shift 2 ;;\n",
+                "    -H|--proto) shift 2 ;;\n",
+                "    *) shift ;;\n",
+                "  esac\n",
+                "done\n",
+                "if [ \"$config_stdin\" -eq 1 ]; then\n",
+                "  cat >> \"$STDIN_LOG\"\n",
+                "  exit 22\n",
+                "fi\n",
+                "printf '{\"tag_name\":\"v0.2.1\"}\\n'\n",
+            ),
+        )
+        .expect("write mock curl");
+        fs::set_permissions(&mock_curl, fs::Permissions::from_mode(0o755))
+            .expect("chmod mock curl");
+
+        let path_env = format!(
+            "{}:{}",
+            mock_bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let out = Command::new("/bin/bash")
+            .args([
+                "-c",
+                r#"set -euo pipefail; source "$INSTALL_SH"; resolve_latest_tag"#,
+            ])
+            .env("PATH", path_env)
+            .env("INSTALL_SH", &install_sh_path)
+            .env("GH_TOKEN", "ghp_secret_test_token_12345")
+            .env("ARGV_LOG", &argv_log)
+            .env("STDIN_LOG", &stdin_log)
+            .output()
+            .expect("run resolve_latest_tag");
+
+        assert!(
+            out.status.success(),
+            "resolve_latest_tag should fall back to unauthenticated request when auth fails, stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "v0.2.1");
+
+        let recorded_argv = fs::read_to_string(&argv_log).expect("read argv log");
+        assert!(
+            !recorded_argv.contains("ghp_secret_test_token_12345"),
+            "GH_TOKEN must never appear in curl argv: {recorded_argv}"
+        );
+        let recorded_stdin = fs::read_to_string(&stdin_log).expect("read stdin log");
+        assert!(
+            recorded_stdin.contains("Authorization: Bearer ghp_secret_test_token_12345"),
+            "GH_TOKEN should be passed via curl stdin config (-K -), got: {recorded_stdin}"
+        );
+    }
 }
 
 #[cfg(windows)]
@@ -480,9 +762,7 @@ mod windows_install_ps1_tests {
 
     use super::repo_root;
 
-    fn run_ps_harness(shell: &str) {
-        let install_ps1 = repo_root().join("scripts/install.ps1");
-        let harness = r#"
+    const PS_HARNESS: &str = r#"
             Set-StrictMode -Version Latest
             $ErrorActionPreference = 'Stop'
 
@@ -523,10 +803,201 @@ mod windows_install_ps1_tests {
             if (Test-PathContainsDir -Entries @() -Dir "C:\Tools\Bin") {
               throw "Unexpected empty PATH match"
             }
+
+            $workDir = Join-Path ([System.IO.Path]::GetTempPath()) ("folio-ps-test-" + [Guid]::NewGuid().ToString("N"))
+            New-Item -ItemType Directory -Force -Path $workDir | Out-Null
+            try {
+              if ($null -ne (Get-InstalledVersion -BinaryPath (Join-Path $workDir "missing.exe"))) {
+                throw "Expected null for missing binary"
+              }
+
+              $fakeCmd = Join-Path $workDir "fake-folio.cmd"
+              [System.IO.File]::WriteAllText($fakeCmd, "@echo off`r`necho folio-mcp 0.1.0`r`n")
+              $detected = Get-InstalledVersion -BinaryPath $fakeCmd
+              if ($detected -ne "v0.1.0") {
+                throw "Expected v0.1.0 from Get-InstalledVersion, got '$detected'"
+              }
+
+              $badCmd = Join-Path $workDir "bad-folio.cmd"
+              [System.IO.File]::WriteAllText($badCmd, "@echo off`r`nexit /b 1`r`n")
+              if ($null -ne (Get-InstalledVersion -BinaryPath $badCmd)) {
+                throw "Expected null for non-zero exit binary"
+              }
+
+              $stderrVerCmd = Join-Path $workDir "stderr-folio.cmd"
+              [System.IO.File]::WriteAllText($stderrVerCmd, "@echo off`r`necho warn: harmless stderr 1>&2`r`necho folio-mcp 0.3.0`r`n")
+              $detectedStderr = Get-InstalledVersion -BinaryPath $stderrVerCmd
+              if ($detectedStderr -ne "v0.3.0") {
+                throw "Expected v0.3.0 from Get-InstalledVersion with stderr output, got '$detectedStderr'"
+              }
+              if ($ErrorActionPreference -ne 'Stop') {
+                throw "Get-InstalledVersion did not restore ErrorActionPreference"
+              }
+
+              $verifiedOut = Get-VerifiedVersionOutput -BinaryPath $stderrVerCmd
+              if ($verifiedOut -ne "folio-mcp 0.3.0") {
+                throw "Expected 'folio-mcp 0.3.0' from Get-VerifiedVersionOutput, got '$verifiedOut'"
+              }
+              $threwOnBadVer = $false
+              try {
+                Get-VerifiedVersionOutput -BinaryPath $badCmd | Out-Null
+              } catch {
+                $threwOnBadVer = $true
+              }
+              if (-not $threwOnBadVer) {
+                throw "Get-VerifiedVersionOutput must fail when --version exits non-zero"
+              }
+
+              $stderrCargoOk = Join-Path $workDir "fake-cargo-ok.cmd"
+              [System.IO.File]::WriteAllText($stderrCargoOk, "@echo off`r`necho Compiling folio-mcp v0.3.0 1>&2`r`nexit /b 0`r`n")
+              Invoke-CargoInstall -CargoArgs @("install") -CargoCommand $stderrCargoOk
+              if ($ErrorActionPreference -ne 'Stop') {
+                throw "Invoke-CargoInstall did not restore ErrorActionPreference"
+              }
+
+              $stderrCargoFail = Join-Path $workDir "fake-cargo-fail.cmd"
+              [System.IO.File]::WriteAllText($stderrCargoFail, "@echo off`r`necho error: build failed 1>&2`r`nexit /b 101`r`n")
+              $threwOnCargoFail = $false
+              try {
+                Invoke-CargoInstall -CargoArgs @("install") -CargoCommand $stderrCargoFail
+              } catch {
+                $threwOnCargoFail = $true
+              }
+              if (-not $threwOnCargoFail) {
+                throw "Invoke-CargoInstall must throw when cargo exits non-zero"
+              }
+
+              $badDoctorCmd = Join-Path $workDir "bad-doctor.cmd"
+              [System.IO.File]::WriteAllText($badDoctorCmd, "@echo off`r`necho Error: broken config.toml 1>&2`r`nexit /b 1`r`n")
+              Invoke-DoctorBestEffort -BinaryPath $badDoctorCmd
+              if ($LASTEXITCODE -ne 0) {
+                throw "Invoke-DoctorBestEffort must reset LASTEXITCODE to 0, got $LASTEXITCODE"
+              }
+              if ($ErrorActionPreference -ne 'Stop') {
+                throw "Invoke-DoctorBestEffort did not restore ErrorActionPreference"
+              }
+
+              $binDir = Join-Path $workDir "bin"
+              New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+              $staleOld = Join-Path $binDir ".folio-mcp.old.deadbeef.exe"
+              [System.IO.File]::WriteAllText($staleOld, "stale")
+              $src1 = Join-Path $workDir "src1.exe"
+              $src2 = Join-Path $workDir "src2.exe"
+              $dest = Join-Path $binDir "folio-mcp.exe"
+              [System.IO.File]::WriteAllText($src1, "binary-v1")
+              [System.IO.File]::WriteAllText($src2, "binary-v2")
+
+              Install-BinaryAtomic -SourcePath $src1 -DestinationPath $dest
+              if ([System.IO.File]::ReadAllText($dest) -ne "binary-v1") {
+                throw "Fresh Install-BinaryAtomic did not write expected content"
+              }
+              if (Test-Path -LiteralPath $staleOld) {
+                throw "Install-BinaryAtomic should sweep stale .folio-mcp.old.*.exe files"
+              }
+
+              Install-BinaryAtomic -SourcePath $src2 -DestinationPath $dest
+              if ([System.IO.File]::ReadAllText($dest) -ne "binary-v2") {
+                throw "In-place Install-BinaryAtomic did not replace existing file"
+              }
+
+              $dirTarget = Join-Path $workDir "target-is-dir"
+              New-Item -ItemType Directory -Force -Path $dirTarget | Out-Null
+              $threwOnDir = $false
+              try {
+                Install-BinaryAtomic -SourcePath $src2 -DestinationPath $dirTarget
+              } catch {
+                $threwOnDir = $true
+              }
+              if (-not $threwOnDir) {
+                throw "Install-BinaryAtomic must fail when target is a directory"
+              }
+
+              $rbDir1 = Join-Path $workDir "rollback-ok"
+              New-Item -ItemType Directory -Force -Path $rbDir1 | Out-Null
+              $rbDest1 = Join-Path $rbDir1 "folio-mcp.exe"
+              [System.IO.File]::WriteAllText($rbDest1, "binary-old-1")
+              $script:moveCallCount = 0
+              $script:failRollback = $false
+              function Move-Item {
+                param(
+                  [string]$LiteralPath,
+                  [string]$Destination,
+                  [switch]$Force
+                )
+                $script:moveCallCount += 1
+                if ($script:moveCallCount -eq 2) {
+                  throw "Simulated lock moving staged binary into place"
+                }
+                if ($script:failRollback -and $script:moveCallCount -eq 3) {
+                  throw "Simulated lock restoring backup binary"
+                }
+                Microsoft.PowerShell.Management\Move-Item -LiteralPath $LiteralPath -Destination $Destination -Force:$Force
+              }
+              try {
+                $threwRb1 = $false
+                try {
+                  Install-BinaryAtomic -SourcePath $src2 -DestinationPath $rbDest1
+                } catch {
+                  $threwRb1 = $true
+                }
+                if (-not $threwRb1) {
+                  throw "Install-BinaryAtomic must throw when staged Move-Item fails"
+                }
+                if ([System.IO.File]::ReadAllText($rbDest1) -ne "binary-old-1") {
+                  throw "Install-BinaryAtomic must restore previous binary on rollback"
+                }
+                $leftoverTmp1 = @(Get-ChildItem -LiteralPath $rbDir1 -Filter ".folio-mcp.tmp.*.exe" -File -Force)
+                if ($leftoverTmp1.Count -ne 0) {
+                  throw "Install-BinaryAtomic leaked staged temp file after rollback"
+                }
+                $leftoverOld1 = @(Get-ChildItem -LiteralPath $rbDir1 -Filter ".folio-mcp.old.*.exe" -File -Force)
+                if ($leftoverOld1.Count -ne 0) {
+                  throw "Install-BinaryAtomic left backup file after successful rollback"
+                }
+
+                $rbDir2 = Join-Path $workDir "rollback-fail"
+                New-Item -ItemType Directory -Force -Path $rbDir2 | Out-Null
+                $rbDest2 = Join-Path $rbDir2 "folio-mcp.exe"
+                [System.IO.File]::WriteAllText($rbDest2, "binary-old-2")
+                $script:moveCallCount = 0
+                $script:failRollback = $true
+                $threwRb2 = $false
+                try {
+                  Install-BinaryAtomic -SourcePath $src2 -DestinationPath $rbDest2
+                } catch {
+                  $threwRb2 = $true
+                }
+                if (-not $threwRb2) {
+                  throw "Install-BinaryAtomic must throw when both move and rollback fail"
+                }
+                if (Test-Path -LiteralPath $rbDest2 -PathType Leaf) {
+                  throw "Destination should not exist when both staged move and rollback failed"
+                }
+                $leftoverTmp2 = @(Get-ChildItem -LiteralPath $rbDir2 -Filter ".folio-mcp.tmp.*.exe" -File -Force)
+                if ($leftoverTmp2.Count -ne 0) {
+                  throw "Install-BinaryAtomic leaked staged temp file when rollback failed"
+                }
+                $preservedBackups = @(Get-ChildItem -LiteralPath $rbDir2 -Filter ".folio-mcp.old.*.exe" -File -Force)
+                if ($preservedBackups.Count -ne 1) {
+                  throw "Install-BinaryAtomic must preserve backup file when rollback fails (found $($preservedBackups.Count))"
+                }
+                if ([System.IO.File]::ReadAllText($preservedBackups[0].FullName) -ne "binary-old-2") {
+                  throw "Preserved backup content did not match original binary"
+                }
+              } finally {
+                Remove-Item -Path Function:\Move-Item -Force -ErrorAction SilentlyContinue
+              }
+            } finally {
+              if (Test-Path -LiteralPath $workDir) {
+                Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
+              }
+            }
         "#;
 
+    fn run_ps_harness(shell: &str) {
+        let install_ps1 = repo_root().join("scripts/install.ps1");
         let out = Command::new(shell)
-            .args(["-NoProfile", "-NonInteractive", "-Command", harness])
+            .args(["-NoProfile", "-NonInteractive", "-Command", PS_HARNESS])
             .env("INSTALL_PS1", &install_ps1)
             .output()
             .unwrap_or_else(|e| panic!("failed to run {shell}: {e}"));

@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-08
+
+### Added
+- Smart in-place update support in `scripts/install.sh` and `scripts/install.ps1`: re-running the one-line installer detects the currently installed `folio-mcp` version, updates it in place to the latest tagged release, or skips downloading cleanly when already up to date.
+- `--force` (`install.sh`) and `-Force` (`install.ps1`) flags to force re-downloading and reinstalling even when the installed version already matches the target release.
+- Safer Windows in-place binary replacement (`Install-BinaryAtomic` with staged swap, rollback on failure, and stale `.old` cleanup) and unique `mktemp` staging on Unix.
+- Optional `GH_TOKEN` / `GITHUB_TOKEN` support for GitHub Releases API lookups (passed via `curl -K -` stdin on Unix so tokens never appear in process argv, with automatic unauthenticated fallback if auth fails).
+- Offline regression tests covering up-to-date short-circuiting, in-place upgrades, `--force` reinstalls, stdin token passing + fallback, and Windows PowerShell 5.1 / 7 atomic replacement helpers.
+
 ## [0.2.0] - 2026-12-08
 
 ### Added
