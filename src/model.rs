@@ -203,6 +203,9 @@ pub struct CalendarEvent {
     pub status: Option<String>,
     /// Raw recurrence rule (`RRULE`) if recurring.
     pub recurrence_rule: Option<String>,
+    /// Recurrence instance identifier (`RECURRENCE-ID`) for expanded or overridden occurrences.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recurrence_id: Option<String>,
 }
 
 /// Summary or full record of a contact (`VCARD`).

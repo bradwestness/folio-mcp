@@ -1,13 +1,27 @@
 //! CalDAV client (`PROPFIND` discovery + `calendar-query` `REPORT` for `VEVENT` & `VTODO`).
 
+mod datetime;
 pub mod ics;
+mod query;
+mod recurrence;
+mod recurrence_override;
+mod rrule;
+mod rrule_calendar;
+mod rrule_parse;
+mod rrule_period;
+mod tz;
 pub mod write;
 
 use std::collections::HashSet;
 
-use chrono::{DateTime, Datelike, Duration, Utc};
+use chrono::{DateTime, Utc};
 
-use crate::caldav::ics::{parse_vevents_bounded, parse_vtodos_bounded};
+use crate::caldav::datetime::TimeWindow;
+use crate::caldav::ics::{expand_vevents_with_budget, parse_vtodos_bounded};
+pub use crate::caldav::query::parse_query_datetime;
+use crate::caldav::query::resolve_event_query_window;
+use crate::caldav::recurrence::compact_expanded;
+use crate::caldav::rrule::MAX_EXPANSION_WORK_TOTAL;
 use crate::error::{FolioError, Result};
 use crate::model::{CalendarEvent, CalendarSummary, HttpEndpoint, TaskItem};
 use crate::sanitize::{sanitize_single_line, sanitize_text};
@@ -125,6 +139,8 @@ pub async fn list_events(
     Ok(collect_vevents(
         responses,
         &target_url,
+        start_dt,
+        end_dt,
         limit,
         max_body_chars,
         MAX_COLLECTED_CALDAV_ITEMS,
@@ -172,28 +188,49 @@ pub async fn list_vtodo_tasks(
 fn collect_vevents(
     responses: Vec<DavResponse>,
     calendar_id: &str,
+    win_start: DateTime<Utc>,
+    win_end: DateTime<Utc>,
     limit: usize,
     max_body_chars: usize,
     max_collected: usize,
 ) -> Vec<CalendarEvent> {
+    let effective_limit = limit.min(max_collected);
+    if effective_limit == 0 {
+        return Vec::new();
+    }
+    let win = TimeWindow {
+        start: win_start,
+        end: win_end,
+    };
+    let compact_threshold = effective_limit.saturating_mul(2);
     let mut events = Vec::new();
+    let mut parsed_total = 0usize;
+    let mut work_budget = MAX_EXPANSION_WORK_TOTAL;
+
     for resp in responses {
-        let remaining = max_collected.saturating_sub(events.len());
-        if remaining == 0 {
+        let parse_remaining = max_collected.saturating_sub(parsed_total);
+        if parse_remaining == 0 {
             break;
         }
         if let Some(ics_body) = resp.calendar_data {
-            events.extend(parse_vevents_bounded(
+            let (batch, parsed_count) = expand_vevents_with_budget(
                 &ics_body,
                 calendar_id,
+                win,
                 max_body_chars,
-                remaining,
-            ));
+                parse_remaining,
+                effective_limit,
+                &mut work_budget,
+            );
+            parsed_total = parsed_total.saturating_add(parsed_count);
+            events.extend(batch);
+            if events.len() > compact_threshold {
+                compact_expanded(&mut events, effective_limit);
+            }
         }
     }
-    events.sort_by(|a, b| a.start.cmp(&b.start));
-    events.truncate(limit);
-    events
+    compact_expanded(&mut events, effective_limit);
+    events.into_iter().map(|e| e.event).collect()
 }
 
 fn collect_vtodos(
@@ -306,79 +343,9 @@ fn extract_calendars(base_url: &str, responses: &[DavResponse]) -> Vec<CalendarS
     out
 }
 
-fn resolve_event_query_window(
-    start: Option<&str>,
-    end: Option<&str>,
-    now: DateTime<Utc>,
-) -> Result<(DateTime<Utc>, DateTime<Utc>)> {
-    let start_dt = parse_query_datetime(start, now)?;
-    let default_end = start_dt
-        .checked_add_signed(Duration::days(7))
-        .ok_or_else(|| FolioError::InvalidArgument("event query start is out of range".into()))?;
-    let end_dt = parse_query_datetime(end, default_end)?;
-
-    if !(1..=9999).contains(&end_dt.year()) {
-        return Err(FolioError::InvalidArgument(
-            "event query end year is out of RFC 5545 range (0001..=9999)".into(),
-        ));
-    }
-    if end_dt <= start_dt {
-        return Err(FolioError::InvalidArgument(
-            "event query end must be strictly after start".into(),
-        ));
-    }
-    Ok((start_dt, end_dt))
-}
-
-/// Parses an ISO-8601 RFC 3339 timestamp or `YYYY-MM-DD` date into UTC.
-pub fn parse_query_datetime(raw: Option<&str>, default: DateTime<Utc>) -> Result<DateTime<Utc>> {
-    let Some(s) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
-        return Ok(default);
-    };
-    if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
-        let utc = dt.with_timezone(&Utc);
-        if !(1..=9999).contains(&utc.year()) {
-            return Err(FolioError::InvalidArgument(format!(
-                "date/time year out of RFC 5545 range (0001..=9999): '{s}'"
-            )));
-        }
-        return Ok(utc);
-    }
-    if let Ok(naive) = chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
-        && let Some(ndt) = naive.and_hms_opt(0, 0, 0)
-    {
-        if !(1..=9999).contains(&naive.year()) {
-            return Err(FolioError::InvalidArgument(format!(
-                "date year out of RFC 5545 range (0001..=9999): '{s}'"
-            )));
-        }
-        return Ok(ndt.and_utc());
-    }
-    Err(FolioError::InvalidArgument(format!(
-        "invalid date/time '{s}' (expected RFC 3339 like 2026-12-08T00:00:00Z or YYYY-MM-DD)"
-    )))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn event_query_window_rejects_non_increasing_and_five_digit_years() {
-        let now = DateTime::parse_from_rfc3339("2026-12-08T00:00:00Z")
-            .expect("now")
-            .with_timezone(&Utc);
-        // Same start and end violates RFC 4791 §9.9.
-        assert!(resolve_event_query_window(Some("2026-12-08"), Some("2026-12-08"), now).is_err());
-        // Inverted range violates RFC 4791 §9.9.
-        assert!(resolve_event_query_window(Some("2026-12-10"), Some("2026-12-08"), now).is_err());
-        // Default +7 days rolling past year 9999 must be rejected.
-        assert!(resolve_event_query_window(Some("9999-12-28"), None, now).is_err());
-        // Valid range passes.
-        let (s, e) =
-            resolve_event_query_window(Some("2026-12-08"), Some("2026-12-09"), now).expect("valid");
-        assert!(e > s);
-    }
 
     #[test]
     fn extract_calendars_sanitizes_and_bounds_metadata_and_count() {
@@ -449,7 +416,21 @@ mod tests {
                 ..DavResponse::default()
             },
         ];
-        let events = collect_vevents(ev_responses, "https://dav.example.com/cal/", 100, 256, 4);
+        let win_start = DateTime::parse_from_rfc3339("2026-12-08T00:00:00Z")
+            .expect("s")
+            .to_utc();
+        let win_end = DateTime::parse_from_rfc3339("2026-12-15T00:00:00Z")
+            .expect("e")
+            .to_utc();
+        let events = collect_vevents(
+            ev_responses,
+            "https://dav.example.com/cal/",
+            win_start,
+            win_end,
+            100,
+            256,
+            4,
+        );
         assert_eq!(events.len(), 4);
 
         let todo_responses = vec![
