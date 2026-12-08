@@ -762,9 +762,7 @@ mod windows_install_ps1_tests {
 
     use super::repo_root;
 
-    fn run_ps_harness(shell: &str) {
-        let install_ps1 = repo_root().join("scripts/install.ps1");
-        let harness = r#"
+    const PS_HARNESS: &str = r#"
             Set-StrictMode -Version Latest
             $ErrorActionPreference = 'Stop'
 
@@ -996,8 +994,10 @@ mod windows_install_ps1_tests {
             }
         "#;
 
+    fn run_ps_harness(shell: &str) {
+        let install_ps1 = repo_root().join("scripts/install.ps1");
         let out = Command::new(shell)
-            .args(["-NoProfile", "-NonInteractive", "-Command", harness])
+            .args(["-NoProfile", "-NonInteractive", "-Command", PS_HARNESS])
             .env("INSTALL_PS1", &install_ps1)
             .output()
             .unwrap_or_else(|e| panic!("failed to run {shell}: {e}"));
