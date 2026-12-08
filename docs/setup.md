@@ -1,0 +1,89 @@
+# Setup & Configuration
+
+## Building & Installing
+
+Requires a recent Rust toolchain (Edition 2024). No OpenSSL, Node.js, or C GNOME/GLib development libraries are needed.
+
+```bash
+git clone https://github.com/bradwestness/folio-mcp.git
+cd folio-mcp
+cargo build --release
+install -Dm755 target/release/folio-mcp ~/.local/bin/folio-mcp
+```
+
+## Linux (GNOME Online Accounts — Zero Config)
+
+If you sign into Google, Nextcloud, Microsoft 365, or generic IMAP/CalDAV accounts in **GNOME Settings → Online Accounts**, `folio-mcp` discovers them automatically over your user D-Bus session bus (`org.gnome.OnlineAccounts`):
+
+```bash
+folio-mcp doctor
+```
+
+Expected output:
+
+```text
+folio-mcp doctor (os: linux)
+  - GNOME Online Accounts (D-Bus): OK (2 account(s) found)
+  - Manual Config Accounts: 0 configured
+
+Discovered accounts (2):
+  * account_... [google] — Google (you@gmail.com) (capabilities: mail, calendar, contacts, tasks)
+```
+
+> **Note:** GNOME Online Accounts stores refresh tokens in your unlocked desktop keyring (`oo7-daemon` / `gnome-keyring`). After a cold reboot, log into your desktop session once to unlock the keyring; once unlocked, token refresh continues working even while your screen is locked.
+
+## Cross-Platform Manual Accounts (Linux, macOS, Windows)
+
+You can connect any standard IMAP, CalDAV, or CardDAV provider (Fastmail, iCloud, Nextcloud, Radicale, Proton Bridge, Dovecot) on any OS using `~/.config/folio-mcp/config.toml` (macOS: `~/Library/Application Support/folio-mcp/config.toml`, Windows: `%APPDATA%\folio-mcp\config.toml`).
+
+### 1. Store Passwords in the OS Keyring
+
+Never put passwords in `config.toml`. Use `folio-mcp secret set`, which reads from `stdin` (never CLI arguments) and stores secrets in Linux Secret Service, macOS Keychain, or Windows Credential Manager:
+
+```bash
+printf '%s' "$FASTMAIL_APP_PASSWORD" | folio-mcp secret set fastmail --service imap
+printf '%s' "$FASTMAIL_APP_PASSWORD" | folio-mcp secret set fastmail --service caldav
+```
+
+If `caldav` or `carddav` uses the same app password as `imap`, `folio-mcp` automatically falls back to the `imap` keyring entry when no separate `caldav`/`carddav` secret is stored.
+
+### 2. Configure `config.toml`
+
+```toml
+[safety]
+max_results = 25
+max_body_chars = 16000
+
+[discovery]
+gnome_online_accounts = true
+# Optional allowlist / denylist (matches account ID or email case-insensitively):
+# allow_accounts = ["you@gmail.com", "fastmail"]
+# deny_accounts = ["work@company.com"]
+
+[[accounts]]
+id = "fastmail"
+name = "Fastmail"
+email = "you@fastmail.com"
+imap_host = "imap.fastmail.com"
+imap_port = 993
+imap_username = "you@fastmail.com"
+caldav_url = "https://caldav.fastmail.com/dav/calendars/user/you@fastmail.com/"
+carddav_url = "https://carddav.fastmail.com/dav/addressbooks/user/you@fastmail.com/"
+```
+
+## Wiring Into MCP Clients
+
+### Antigravity (`~/.gemini/config/mcp_config.json`) / Claude / Codex / OpenCode
+
+```json
+{
+  "mcpServers": {
+    "folio": {
+      "command": "/home/you/.local/bin/folio-mcp",
+      "args": ["serve"]
+    }
+  }
+}
+```
+
+Pass `--config /path/to/custom.toml` in `args` if you want a scoped configuration (for example, exposing only a personal account to a morning-briefing cron schedule while hiding work accounts).

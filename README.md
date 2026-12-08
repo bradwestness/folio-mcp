@@ -8,6 +8,13 @@
   A lightweight, pure-Rust, <strong>token-blind, read-only-by-default</strong> Model Context Protocol (MCP) server for your <strong>system Mail, Calendar, Contacts, and Tasks</strong>.
 </p>
 
+<p align="center">
+  <a href="https://folio-mcp.westness.cc">Website</a> ·
+  <a href="https://github.com/bradwestness/folio-mcp/wiki">Wiki</a> ·
+  <a href="https://folio-mcp.westness.cc/api/">Rust API Docs</a> ·
+  <a href="ROADMAP.md">Roadmap</a>
+</p>
+
 Instead of setting up fragile cloud OAuth apps or pasting plaintext email passwords into JSON config files, `folio-mcp` bridges your desktop's native account store (starting with **GNOME Online Accounts** on Linux) and standard open protocols (**IMAP**, **CalDAV**, **CardDAV**, and OS keyrings) behind a single cross-platform MCP tool surface.
 
 ## Features

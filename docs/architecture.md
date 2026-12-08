@@ -1,0 +1,24 @@
+# Architecture & Protocols
+
+`folio-mcp` separates **OS account discovery** from **standard open-protocol clients** so the core server stays pure Rust, cross-platform, and testable without live cloud accounts.
+
+## Module Overview
+
+| Module | Responsibility |
+| :--- | :--- |
+| `src/accounts/mod.rs` | Unified `AccountManager` merging OS-native discovery and manual `config.toml` entries, applying allow/deny policy and resolving live credentials on demand. |
+| `src/accounts/goa.rs` | Linux (`#[cfg(target_os = "linux")]`) pure-Rust `zbus` client talking to `org.gnome.OnlineAccounts` (`ObjectManager.GetManagedObjects`, `OAuth2Based.GetAccessToken`, `PasswordBased.GetPassword`). |
+| `src/keyring_store.rs` | Thin cross-platform OS keyring wrapper (`keyring` crate with pure-Rust `async-secret-service` on Linux, `apple-native` Keychain on macOS, `windows-native` Credential Manager on Windows). |
+| `src/mail/` | `async-imap` + `tokio-rustls` + `webpki-roots` read-only IMAP client (`XOAUTH2` + `LOGIN`) and `mail-parser` RFC 5322/MIME extraction. |
+| `src/caldav/` | CalDAV `PROPFIND` discovery, `calendar-query` `REPORT`, and pure-Rust RFC 5545 `VEVENT`/`VTODO` parser. |
+| `src/carddav/` | CardDAV addressbook discovery, `addressbook-query` with RFC 6352 `PROPFIND` + `addressbook-multiget` fallback, and pure-Rust vCard 3.0/4.0 parser. |
+| `src/tasks/` | Unified Tasks client routing Google GOA accounts to the Google Tasks REST API and other accounts to CalDAV `VTODO`. |
+| `src/webdav.rs` | Shared `reqwest` (rustls) DAV transport and `quick-xml` `<multistatus>` parser. |
+| `src/sanitize.rs` | `SecretString` redaction wrapper, HTML-to-plain-text stripping, invisible-char removal, and bounded truncation. |
+| `src/mcp/` | Stdio JSON-RPC 2.0 MCP transport (`serve_io`) and 11-tool schema/dispatch layer. |
+
+## Why Pure-Rust Open Protocols?
+
+1. **Zero C desktop library dependencies:** Using `zbus` on Linux avoids `libgoa` / `glib` C headers; using `rustls` + `webpki-roots` avoids OpenSSL across Linux, macOS, and Windows.
+2. **Provider portability:** Because GNOME Online Accounts vends standard IMAP, CalDAV, and CardDAV endpoints alongside auto-refreshed tokens, the exact same protocol layer serves Google, Nextcloud, Fastmail, iCloud, Radicale, and self-hosted servers.
+3. **Deterministic offline testing:** Every parser (`mime`, `ics`, `vcard`, `webdav`), the MCP stdio loop, `wiremock` DAV/Tasks tests, and a loopback `tokio-rustls` mock IMAP server run in `cargo test` on Linux, macOS, and Windows CI runners without network access.

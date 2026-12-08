@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark light" />
+  <title>folio-mcp Rust API Reference</title>
+  <meta name="description" content="Rustdoc API reference for folio-mcp library modules." />
+  <link rel="canonical" href="https://folio-mcp.westness.cc/api/" />
+  <link rel="icon" href="../assets/icon.png" type="image/png" />
+  <link rel="stylesheet" href="../styles.css" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("theme");
+        if (saved === "light" || saved === "dark") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="../">
+        <img src="../assets/icon.png" alt="folio-mcp" width="28" height="28" />
+        <span>folio-mcp</span>
+      </a>
+      <nav class="nav">
+        <a href="../">Home</a>
+        <a href="https://github.com/bradwestness/folio-mcp/wiki">Wiki</a>
+        <a href="https://github.com/bradwestness/folio-mcp">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="section">
+      <div class="container">
+        <h2>Rust API Reference</h2>
+        <p class="section-lead">
+          Generated from the <code>folio_mcp</code> library crate with <code>cargo doc --no-deps --lib</code>.
+        </p>
+        <div class="grid">
+          <article class="card">
+            <h3><a href="folio_mcp/index.html">folio_mcp</a></h3>
+            <p>Library root containing all account discovery, protocol client, sanitization, and MCP server modules.</p>
+          </article>
+          <article class="card">
+            <h3><a href="folio_mcp/accounts/index.html">folio_mcp::accounts</a></h3>
+            <p>Unified cross-platform account discovery merging GNOME Online Accounts (<code>zbus</code>) and manual config + OS keyring entries.</p>
+          </article>
+          <article class="card">
+            <h3><a href="folio_mcp/mail/index.html">folio_mcp::mail</a></h3>
+            <p>Strictly read-only IMAP client (<code>EXAMINE</code> + <code>BODY.PEEK[]</code>, <code>XOAUTH2</code>/<code>LOGIN</code>, Gmail <code>X-GM-RAW</code>) and RFC 5322 MIME parser.</p>
+          </article>
+          <article class="card">
+            <h3><a href="folio_mcp/caldav/index.html">folio_mcp::caldav</a></h3>
+            <p>CalDAV discovery (<code>PROPFIND</code>), <code>calendar-query</code> <code>REPORT</code>, and pure-Rust iCalendar (<code>VEVENT</code> / <code>VTODO</code>) parser.</p>
+          </article>
+          <article class="card">
+            <h3><a href="folio_mcp/carddav/index.html">folio_mcp::carddav</a></h3>
+            <p>CardDAV addressbook discovery, RFC 6352 <code>PROPFIND</code> + <code>addressbook-multiget</code> fallback, and vCard 3.0/4.0 parser.</p>
+          </article>
+          <article class="card">
+            <h3><a href="folio_mcp/mcp/index.html">folio_mcp::mcp</a></h3>
+            <p>Stdio JSON-RPC 2.0 MCP server (<code>initialize</code>, <code>ping</code>, <code>tools/list</code>, <code>tools/call</code>) and all 11 read-only PIM tool schemas.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>MIT Licensed &middot; folio-mcp Rust API Docs</span>
+      <span><a href="../">Back to folio-mcp.westness.cc</a></span>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark light" />
+  <title>folio-mcp — System Mail, Calendar, Contacts &amp; Tasks MCP in Rust</title>
+  <meta name="description" content="A pure-Rust, token-blind, read-only-by-default MCP server bridging GNOME Online Accounts and standard open protocols (IMAP, CalDAV, CardDAV, OS keyring) for AI agents." />
+  <meta name="author" content="Brad Westness" />
+  <link rel="canonical" href="https://folio-mcp.westness.cc/" />
+  <meta name="theme-color" content="#0d1117" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="folio-mcp" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:title" content="folio-mcp — System Mail, Calendar, Contacts &amp; Tasks MCP" />
+  <meta property="og:description" content="Pure-Rust, token-blind, read-only-by-default MCP server bridging GNOME Online Accounts, OS keyrings, IMAP, CalDAV, CardDAV, and Google Tasks." />
+  <meta property="og:url" content="https://folio-mcp.westness.cc/" />
+  <meta property="og:image" content="https://folio-mcp.westness.cc/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="folio-mcp — System Mail, Calendar, Contacts, and Tasks MCP server built in pure Rust." />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="folio-mcp — System Mail, Calendar, Contacts &amp; Tasks MCP" />
+  <meta name="twitter:description" content="Pure-Rust, token-blind, read-only-by-default MCP server bridging GNOME Online Accounts, OS keyrings, IMAP, CalDAV, CardDAV, and Google Tasks." />
+  <meta name="twitter:image" content="https://folio-mcp.westness.cc/og-image.png" />
+  <meta name="twitter:image:alt" content="folio-mcp — System Mail, Calendar, Contacts, and Tasks MCP server built in pure Rust." />
+
+  <link rel="icon" href="assets/icon.png" type="image/png" />
+  <link rel="apple-touch-icon" href="assets/logo.png" />
+  <link rel="stylesheet" href="styles.css" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareSourceCode",
+    "name": "folio-mcp",
+    "url": "https://folio-mcp.westness.cc/",
+    "image": "https://folio-mcp.westness.cc/og-image.png",
+    "codeRepository": "https://github.com/bradwestness/folio-mcp",
+    "programmingLanguage": "Rust",
+    "license": "https://opensource.org/licenses/MIT",
+    "description": "Cross-platform, token-blind, read-only-by-default MCP server for system Mail, Calendar, Contacts, and Tasks.",
+    "author": {
+      "@type": "Person",
+      "name": "Brad Westness",
+      "url": "https://brad.westness.cc/about/"
+    }
+  }
+  </script>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("theme");
+        if (saved === "light" || saved === "dark") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="./">
+        <img src="assets/icon.png" alt="folio-mcp" width="28" height="28" />
+        <span>folio-mcp</span>
+      </a>
+      <nav class="nav">
+        <a href="#tools">MCP Tools</a>
+        <a href="#platforms">Platforms</a>
+        <a href="api/">API Docs</a>
+        <a href="https://github.com/bradwestness/folio-mcp/wiki">Wiki</a>
+        <a href="https://github.com/bradwestness/folio-mcp/blob/main/ROADMAP.md">Roadmap</a>
+        <a href="https://github.com/bradwestness/folio-mcp">GitHub</a>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme" title="Toggle color theme">
+          <svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          <svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container hero-inner">
+        <img class="hero-logo" src="assets/logo.png" alt="folio-mcp BeOS-style isometric folio logo" width="128" height="128" />
+        <h1>System Mail, Calendar, Contacts &amp; Tasks for AI Agents</h1>
+        <p class="subtitle">
+          A lightweight, pure-Rust, <strong>token-blind, read-only-by-default</strong> MCP server.
+          Reuse accounts already signed into your desktop (starting with <strong>GNOME Online Accounts</strong>)
+          or connect any standard <strong>IMAP</strong>, <strong>CalDAV</strong>, and <strong>CardDAV</strong>
+          provider backed by your native OS keyring&mdash;zero cloud OAuth apps or plaintext passwords in JSON.
+        </p>
+
+        <div class="install-box">
+          <code>folio-mcp doctor &amp;&amp; folio-mcp serve</code>
+        </div>
+
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/bradwestness/folio-mcp/wiki/setup"><span>Setup Guide</span><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+          <a class="btn btn-secondary" href="api/">Rust API Docs</a>
+          <a class="btn btn-secondary" href="https://github.com/bradwestness/folio-mcp">View on GitHub</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <h2>Why folio-mcp</h2>
+        <div class="grid">
+          <article class="card">
+            <h3>
+              <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+              <span>Zero-Config Desktop Accounts</span>
+            </h3>
+            <p>
+              On Linux, pure-Rust <code>zbus</code> talks directly to <code>org.gnome.OnlineAccounts</code>
+              over D-Bus&mdash;discovering Google, Nextcloud, Microsoft 365, and IMAP/CalDAV accounts with
+              automatic OAuth2 token refresh and no 7-day Google Cloud testing expiry.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>
+              <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
+              <span>Token-Blind &amp; Read-Only</span>
+            </h3>
+            <p>
+              Credentials never leave the process or enter tool output. IMAP sessions strictly use
+              <code>EXAMINE</code> and <code>BODY.PEEK[]</code>, so agents can search and read mail
+              without ever marking messages read, moving mail, or deleting anything.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>
+              <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              <span>Native OS Keyring Fallback</span>
+            </h3>
+            <p>
+              Configure Fastmail, iCloud, Nextcloud, Radicale, or self-hosted Dovecot in
+              <code>~/.config/folio-mcp/config.toml</code> with secrets stored safely in Linux Secret Service,
+              macOS Keychain, or Windows Credential Manager.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>
+              <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+              <span>Prompt-Injection Hygiene</span>
+            </h3>
+            <p>
+              Every message body, calendar description, and contact note strips hidden HTML, scripts,
+              zero-width/bidi control characters, and enforces bounded character limits before returning
+              JSON to your agent.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="tools" class="section section-alt">
+      <div class="container">
+        <h2>Unified PIM Toolset (11 Read-Only MCP Tools)</h2>
+        <p class="section-lead">
+          Combining Mail, Calendar, Contacts, and Tasks behind one MCP server lets agents resolve
+          names to email addresses via Contacts before searching your inbox and checking your schedule.
+        </p>
+        <div class="grid">
+          <article class="card">
+            <span class="pill-badge pill-badge-accent">Mail · IMAP</span>
+            <h3>
+              <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 13V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h8"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/><path d="m16 19 2 2 4-4"/></svg>
+              <span>Inbox &amp; Search</span>
+            </h3>
+            <ul class="card-list">
+              <li><code>list_accounts</code> &amp; <code>list_mailboxes</code></li>
+              <li><code>search_messages</code> (Gmail <code>X-GM-RAW</code> or standard IMAP)</li>
+              <li><code>read_message</code> &amp; <code>read_thread</code></li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <span class="pill-badge">Calendar · CalDAV</span>
+            <h3>
+              <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
+              <span>Schedules &amp; Events</span>
+            </h3>
+            <ul class="card-list">
+              <li><code>list_calendars</code> (auto-discovers primary &amp; shared calendars)</li>
+              <li><code>list_events</code> (ISO-8601 / <code>YYYY-MM-DD</code> window queries)</li>
+              <li>Pure-Rust RFC 5545 <code>VEVENT</code> parser</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <span class="pill-badge">Contacts · CardDAV</span>
+            <h3>
+              <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              <span>Address Books</span>
+            </h3>
+            <ul class="card-list">
+              <li><code>search_contacts</code> &amp; <code>get_contact</code></li>
+              <li>Automatic RFC 6352 <code>PROPFIND</code> + <code>multiget</code> fallback for Google CardDAV</li>
+              <li>Pure-Rust vCard 3.0 / 4.0 parser</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <span class="pill-badge pill-badge-accent">Tasks · REST &amp; VTODO</span>
+            <h3>
+              <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg>
+              <span>To-Do Lists</span>
+            </h3>
+            <ul class="card-list">
+              <li><code>list_task_lists</code> &amp; <code>list_tasks</code></li>
+              <li>Google Tasks REST API with GOA OAuth2</li>
+              <li>Standard CalDAV <code>VTODO</code> collections</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="platforms" class="section">
+      <div class="container">
+        <h2>Cross-Platform Support</h2>
+        <p class="section-lead">
+          Pure Rust with <code>rustls</code> (zero OpenSSL, zero Node, zero C desktop library build dependencies),
+          tested continuously in GitHub Actions across Linux, macOS, and Windows.
+        </p>
+        <div class="compare-table-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th>Platform</th>
+                <th class="col-highlight">Auto-Discovery</th>
+                <th>Manual Accounts + Keyring</th>
+                <th>CI Verified</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Linux (GNOME)</th>
+                <td class="col-highlight">GNOME Online Accounts over D-Bus (<code>zbus</code>) &mdash; Mail, Calendar, Contacts, Tasks</td>
+                <td>IMAP / CalDAV / CardDAV + Secret Service (<code>oo7</code> / gnome-keyring)</td>
+                <td>Ubuntu CI + live GOA verified</td>
+              </tr>
+              <tr>
+                <th scope="row">macOS</th>
+                <td class="col-highlight">Planned: <code>EventKit</code> + <code>Contacts.framework</code> + Mail.app</td>
+                <td>IMAP / CalDAV / CardDAV + native macOS Keychain</td>
+                <td>macOS CI + native Keychain smoke test</td>
+              </tr>
+              <tr>
+                <th scope="row">Windows</th>
+                <td class="col-highlight">Planned: Classic Outlook COM adapter</td>
+                <td>IMAP / CalDAV / CardDAV + Windows Credential Manager</td>
+                <td>Windows CI + native CredMan smoke test</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="code-stack">
+          <pre class="code-block"><code><span class="tok-cm">// Add to ~/.gemini/config/mcp_config.json, Claude, Codex, or Redstart</span>
+{
+  <span class="tok-str">"mcpServers"</span>: {
+    <span class="tok-str">"folio"</span>: {
+      <span class="tok-str">"command"</span>: <span class="tok-str">"folio-mcp"</span>,
+      <span class="tok-str">"args"</span>: [<span class="tok-str">"serve"</span>]
+    }
+  }
+}</code></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>MIT Licensed &middot; Built in Rust 2024 &middot; by <a href="https://brad.westness.cc">Brad Westness</a></span>
+      <span>
+        <a href="api/">API Docs</a> &middot;
+        <a href="https://github.com/bradwestness/folio-mcp/wiki">Wiki</a> &middot;
+        <a href="https://github.com/bradwestness/folio-mcp/blob/main/CHANGELOG.md">Changelog</a> &middot;
+        <a href="https://github.com/bradwestness/folio-mcp">GitHub</a>
+      </span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var THEME_KEY = "theme";
+      var root = document.documentElement;
+      var btn = document.getElementById("theme-toggle");
+      var mq = window.matchMedia("(prefers-color-scheme: light)");
+      var getSystem = function () { return mq.matches ? "light" : "dark"; };
+      var getEffective = function () { return root.getAttribute("data-theme") || getSystem(); };
+      var save = function (v) {
+        try {
+          if (v) localStorage.setItem(THEME_KEY, v);
+          else localStorage.removeItem(THEME_KEY);
+        } catch (e) {}
+      };
+      if (btn) {
+        btn.addEventListener("click", function () {
+          var target = getEffective() === "dark" ? "light" : "dark";
+          if (target === getSystem()) {
+            root.removeAttribute("data-theme");
+            save(null);
+          } else {
+            root.setAttribute("data-theme", target);
+            save(target);
+          }
+        });
+      }
+      if (mq.addEventListener) {
+        mq.addEventListener("change", function () {
+          if (!root.getAttribute("data-theme")) return;
+          if (root.getAttribute("data-theme") === getSystem()) {
+            root.removeAttribute("data-theme");
+            save(null);
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
