@@ -1,0 +1,165 @@
+//! CLI entry point for `folio-mcp`.
+
+use std::io::{self, Read};
+use std::path::PathBuf;
+
+use anyhow::{Context, Result, bail};
+use clap::{Parser, Subcommand};
+use tracing_subscriber::EnvFilter;
+
+use folio_mcp::accounts::AccountManager;
+use folio_mcp::config::load_config;
+use folio_mcp::keyring_store;
+use folio_mcp::mcp::serve_stdio;
+use folio_mcp::sanitize::SecretString;
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "folio-mcp",
+    version,
+    about = "Token-blind, read-only-by-default MCP server for system Mail, Calendar, Contacts, and Tasks"
+)]
+struct Cli {
+    /// Optional path to a custom `config.toml` (defaults to `~/.config/folio-mcp/config.toml`).
+    #[arg(long, global = true)]
+    config: Option<PathBuf>,
+
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Run the MCP stdio JSON-RPC 2.0 server (default when no subcommand is given).
+    Serve,
+    /// Print discovered accounts and enabled capabilities as JSON (never prints secrets).
+    Accounts,
+    /// Check OS account broker readiness and print a diagnostic summary.
+    Doctor,
+    /// Manage OS keyring secrets for manually configured accounts.
+    Secret {
+        #[command(subcommand)]
+        action: SecretAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum SecretAction {
+    /// Store a secret in the OS keyring by reading it from stdin (never pass secrets on the CLI).
+    Set {
+        /// Account ID matching `[[accounts]].id` in `config.toml`.
+        account_id: String,
+        /// Service scope (`imap`, `caldav`, or `carddav`).
+        #[arg(long, default_value = "imap")]
+        service: String,
+    },
+    /// Delete a stored secret from the OS keyring.
+    Delete {
+        /// Account ID matching `[[accounts]].id` in `config.toml`.
+        account_id: String,
+        /// Service scope (`imap`, `caldav`, or `carddav`).
+        #[arg(long, default_value = "imap")]
+        service: String,
+    },
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    // Logging MUST go strictly to stderr so stdout stays 100% pure MCP JSON-RPC.
+    tracing_subscriber::fmt()
+        .with_writer(io::stderr)
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn")),
+        )
+        .init();
+
+    let cli = Cli::parse();
+    let cfg = load_config(cli.config.as_deref()).context("failed to load folio-mcp config")?;
+    let manager = AccountManager::new(cfg);
+
+    match cli.command.unwrap_or(Command::Serve) {
+        Command::Serve => {
+            serve_stdio(&manager)
+                .await
+                .context("MCP stdio server error")?;
+        }
+        Command::Accounts => {
+            let accounts = manager.list_accounts().await?;
+            println!("{}", serde_json::to_string_pretty(&accounts)?);
+        }
+        Command::Doctor => {
+            let report = manager.doctor().await;
+            println!("folio-mcp doctor (os: {})", report.os);
+            for (name, status) in &report.checks {
+                println!("  - {name}: {status}");
+            }
+            println!("\nDiscovered accounts ({}):", report.accounts.len());
+            for acc in &report.accounts {
+                let mut caps = Vec::new();
+                if acc.capabilities.mail {
+                    caps.push("mail");
+                }
+                if acc.capabilities.calendar {
+                    caps.push("calendar");
+                }
+                if acc.capabilities.contacts {
+                    caps.push("contacts");
+                }
+                if acc.capabilities.tasks {
+                    caps.push("tasks");
+                }
+                let caps_str = if caps.is_empty() {
+                    "none".to_string()
+                } else {
+                    caps.join(", ")
+                };
+                println!(
+                    "  * {} [{}] — {} (capabilities: {})",
+                    acc.id, acc.provider, acc.name, caps_str
+                );
+            }
+        }
+        Command::Secret { action } => handle_secret_action(action)?,
+    }
+
+    Ok(())
+}
+
+fn handle_secret_action(action: SecretAction) -> Result<()> {
+    match action {
+        SecretAction::Set {
+            account_id,
+            service,
+        } => {
+            validate_service(&service)?;
+            eprintln!("Enter secret for account '{account_id}' ({service}) via stdin, then EOF:");
+            let mut raw = String::new();
+            io::stdin()
+                .read_to_string(&mut raw)
+                .context("failed to read secret from stdin")?;
+            let secret = SecretString::new(raw.trim_end_matches(&['\r', '\n'][..]));
+            if secret.is_empty() {
+                bail!("refusing to store empty secret");
+            }
+            keyring_store::set_secret(&account_id, &service, &secret)?;
+            eprintln!("Stored secret for '{account_id}' ({service}) in OS keyring.");
+        }
+        SecretAction::Delete {
+            account_id,
+            service,
+        } => {
+            validate_service(&service)?;
+            keyring_store::delete_secret(&account_id, &service)?;
+            eprintln!("Deleted secret for '{account_id}' ({service}) from OS keyring.");
+        }
+    }
+    Ok(())
+}
+
+fn validate_service(service: &str) -> Result<()> {
+    if matches!(service, "imap" | "caldav" | "carddav") {
+        Ok(())
+    } else {
+        bail!("invalid --service '{service}' (expected one of: imap, caldav, carddav)")
+    }
+}

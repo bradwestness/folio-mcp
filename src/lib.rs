@@ -1,0 +1,15 @@
+//! `folio-mcp` — Cross-platform, token-blind, read-only-by-default MCP server
+//! for system Mail, Calendar, Contacts, and Tasks.
+
+pub mod accounts;
+pub mod caldav;
+pub mod carddav;
+pub mod config;
+pub mod error;
+pub mod keyring_store;
+pub mod mail;
+pub mod mcp;
+pub mod model;
+pub mod sanitize;
+pub mod tasks;
+pub mod webdav;
