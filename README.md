@@ -35,15 +35,33 @@ Instead of setting up fragile cloud OAuth apps or pasting plaintext email passwo
 
 ## Quick Start
 
-```bash
-cargo build --release
+### One-Command Install (Latest Tagged Release)
 
+User-level install — no `sudo`, Administrator elevation, or Rust toolchain required. Downloads the latest GitHub Release binary and verifies its SHA-256 checksum against `SHA256SUMS.txt`:
+
+**Linux & macOS:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bradwestness/folio-mcp/main/scripts/install.sh | bash
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/bradwestness/folio-mcp/main/scripts/install.ps1 | iex
+```
+
+*(Prefer building from source? Pass `--from-source` / `-FromSource` to the installer, or run `cargo build --release`.)*
+
+### Verify & Run
+
+```bash
 # Inspect discovered accounts and check backend readiness (prints no secrets)
-./target/release/folio-mcp doctor
-./target/release/folio-mcp accounts
+folio-mcp doctor
+folio-mcp accounts
 
 # Run the MCP stdio server
-./target/release/folio-mcp
+folio-mcp serve
 ```
 
 ### MCP Client Configuration

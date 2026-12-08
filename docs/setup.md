@@ -1,6 +1,24 @@
 # Setup & Configuration
 
-## Building & Installing
+## Installing
+
+### One-Command Install (Recommended)
+
+Installs the latest SHA-256-verified GitHub Release binary into user space (no `sudo`, Administrator rights, or Rust toolchain required):
+
+**Linux & macOS:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bradwestness/folio-mcp/main/scripts/install.sh | bash
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/bradwestness/folio-mcp/main/scripts/install.ps1 | iex
+```
+
+### Building From Source
 
 Requires a recent Rust toolchain (Edition 2024). No OpenSSL, Node.js, or C GNOME/GLib development libraries are needed.
 

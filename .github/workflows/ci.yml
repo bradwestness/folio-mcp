@@ -22,6 +22,54 @@ jobs:
       - name: Check file sizes
         if: runner.os == 'Linux'
         run: ./scripts/check-file-sizes.sh
+      - name: Validate install scripts (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          /bin/bash -n scripts/install.sh
+          if command -v shellcheck >/dev/null 2>&1; then shellcheck scripts/install.sh; fi
+          /bin/bash scripts/install.sh --help >/dev/null
+      - name: Validate install script (Windows PowerShell 7)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $scriptPath = (Resolve-Path scripts/install.ps1).ProviderPath
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+          $rawText = [System.Text.Encoding]::UTF8.GetString([System.IO.File]::ReadAllBytes($scriptPath))
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseInput($rawText, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+          ./scripts/install.ps1 -Help | Out-Null
+      - name: Validate install script (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $scriptPath = (Resolve-Path scripts/install.ps1).ProviderPath
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+          $rawText = [System.Text.Encoding]::UTF8.GetString([System.IO.File]::ReadAllBytes($scriptPath))
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseInput($rawText, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+          ./scripts/install.ps1 -Help | Out-Null
       - name: Format check
         if: runner.os == 'Linux'
         run: cargo fmt --check
