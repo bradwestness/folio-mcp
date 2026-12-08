@@ -3,7 +3,7 @@
 use std::io::Cursor;
 
 use serde_json::{Value, json};
-use wiremock::matchers::{method, path};
+use wiremock::matchers::{body_string_contains, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use folio_mcp::accounts::AccountManager;
@@ -245,6 +245,90 @@ END:VCARD</CARD:address-data>
         .await
         .expect("get_contact");
     assert_eq!(by_email.id, "c-101");
+}
+
+#[tokio::test]
+async fn carddav_falls_back_to_propfind_and_multiget_when_query_rejected() {
+    let server = MockServer::start().await;
+
+    let propfind_depth0 = r#"<?xml version="1.0" encoding="utf-8"?>
+    <D:multistatus xmlns:D="DAV:" xmlns:CARD="urn:ietf:params:xml:ns:carddav">
+      <D:response>
+        <D:href>/carddav/v1/principals/me/lists/default/</D:href>
+        <D:propstat>
+          <D:prop>
+            <D:resourcetype><D:collection/><CARD:addressbook/></D:resourcetype>
+          </D:prop>
+        </D:propstat>
+      </D:response>
+    </D:multistatus>"#;
+
+    let propfind_depth1 = r#"<?xml version="1.0" encoding="utf-8"?>
+    <D:multistatus xmlns:D="DAV:">
+      <D:response>
+        <D:href>/carddav/v1/principals/me/lists/default/</D:href>
+        <D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat>
+      </D:response>
+      <D:response>
+        <D:href>/carddav/v1/principals/me/lists/default/ada</D:href>
+        <D:propstat><D:prop><D:getetag>"1"</D:getetag></D:prop></D:propstat>
+      </D:response>
+    </D:multistatus>"#;
+
+    let multiget_body = r#"<?xml version="1.0" encoding="utf-8"?>
+    <D:multistatus xmlns:D="DAV:" xmlns:CARD="urn:ietf:params:xml:ns:carddav">
+      <D:response>
+        <D:href>/carddav/v1/principals/me/lists/default/ada</D:href>
+        <D:propstat>
+          <D:prop>
+            <CARD:address-data>BEGIN:VCARD
+VERSION:3.0
+UID:ada-1
+FN:Ada Lovelace
+EMAIL:ada@example.com
+END:VCARD</CARD:address-data>
+          </D:prop>
+        </D:propstat>
+      </D:response>
+    </D:multistatus>"#;
+
+    Mock::given(method("PROPFIND"))
+        .and(path("/carddav/v1/principals/me/lists/default/"))
+        .and(header("Depth", "0"))
+        .respond_with(ResponseTemplate::new(207).set_body_string(propfind_depth0))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("PROPFIND"))
+        .and(path("/carddav/v1/principals/me/lists/default/"))
+        .and(header("Depth", "1"))
+        .respond_with(ResponseTemplate::new(207).set_body_string(propfind_depth1))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("REPORT"))
+        .and(path("/carddav/v1/principals/me/lists/default/"))
+        .and(body_string_contains("addressbook-query"))
+        .respond_with(ResponseTemplate::new(400).set_body_string("INVALID_ARGUMENT"))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("REPORT"))
+        .and(path("/carddav/v1/principals/me/lists/default/"))
+        .and(body_string_contains("addressbook-multiget"))
+        .respond_with(ResponseTemplate::new(207).set_body_string(multiget_body))
+        .mount(&server)
+        .await;
+
+    let ep = test_endpoint(format!(
+        "{}/carddav/v1/principals/me/lists/default/",
+        server.uri()
+    ));
+    let found = carddav::search_contacts(&ep, Some("ada"), 10, 1024)
+        .await
+        .expect("fallback search_contacts");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].full_name, "Ada Lovelace");
 }
 
 #[tokio::test]

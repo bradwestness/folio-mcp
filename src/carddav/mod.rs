@@ -33,6 +33,17 @@ const REPORT_ALL_CONTACTS_XML: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   </d:prop>
 </card:addressbook-query>"#;
 
+const PROPFIND_CONTACT_HREFS_XML: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<d:propfind xmlns:d="DAV:">
+  <d:prop>
+    <d:getetag/>
+    <d:resourcetype/>
+  </d:prop>
+</d:propfind>"#;
+
+const MULTIGET_BATCH_SIZE: usize = 100;
+const MAX_FALLBACK_CONTACTS: usize = 500;
+
 /// Searches contacts across discovered CardDAV addressbooks.
 pub async fn search_contacts(
     endpoint: &HttpEndpoint,
@@ -104,23 +115,29 @@ async fn fetch_book_contacts(
         build_filtered_addressbook_query,
     );
 
-    // Some CardDAV servers (including Google CardDAV) reject filtered addressbook-query REPORTs
-    // or support only unfiltered queries; fall back cleanly to an unfiltered REPORT when needed.
+    // Try addressbook-query REPORT first (Nextcloud/Fastmail/Radicale), then fall back to
+    // unfiltered addressbook-query and finally RFC 6352 PROPFIND + addressbook-multiget
+    // (required by Google CardDAV, which rejects addressbook-query with HTTP 400).
     let responses = match send_dav_xml(client, endpoint, book_url, "REPORT", "1", &report_xml).await
     {
         Ok(res) => res,
-        Err(_) if query.is_some() => {
-            send_dav_xml(
-                client,
-                endpoint,
-                book_url,
-                "REPORT",
-                "1",
-                REPORT_ALL_CONTACTS_XML,
-            )
-            .await?
+        Err(_) => {
+            if query.is_some()
+                && let Ok(res) = send_dav_xml(
+                    client,
+                    endpoint,
+                    book_url,
+                    "REPORT",
+                    "1",
+                    REPORT_ALL_CONTACTS_XML,
+                )
+                .await
+            {
+                res
+            } else {
+                fetch_via_propfind_multiget(client, endpoint, book_url).await?
+            }
         }
-        Err(err) => return Err(err),
     };
 
     let mut contacts = Vec::new();
@@ -131,6 +148,61 @@ async fn fetch_book_contacts(
         }
     }
     Ok(contacts)
+}
+
+async fn fetch_via_propfind_multiget(
+    client: &reqwest::Client,
+    endpoint: &HttpEndpoint,
+    book_url: &str,
+) -> Result<Vec<DavResponse>> {
+    let listing = send_dav_xml(
+        client,
+        endpoint,
+        book_url,
+        "PROPFIND",
+        "1",
+        PROPFIND_CONTACT_HREFS_XML,
+    )
+    .await?;
+
+    let book_trimmed = book_url.trim_end_matches('/');
+    let hrefs: Vec<String> = listing
+        .into_iter()
+        .filter(|r| !r.href.is_empty() && !r.resource_types.iter().any(|t| t == "collection"))
+        .filter(|r| {
+            resolve_href(book_url, &r.href)
+                .map_or(true, |u| u.trim_end_matches('/') != book_trimmed)
+        })
+        .map(|r| r.href)
+        .take(MAX_FALLBACK_CONTACTS)
+        .collect();
+
+    if hrefs.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut out = Vec::new();
+    for chunk in hrefs.chunks(MULTIGET_BATCH_SIZE) {
+        let mut body = String::from(
+            r#"<?xml version="1.0" encoding="utf-8"?>
+<card:addressbook-multiget xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav">
+  <d:prop>
+    <d:getetag/>
+    <card:address-data/>
+  </d:prop>
+"#,
+        );
+        for href in chunk {
+            body.push_str("  <d:href>");
+            body.push_str(&xml_escape(href));
+            body.push_str("</d:href>\n");
+        }
+        body.push_str("</card:addressbook-multiget>");
+
+        let batch = send_dav_xml(client, endpoint, book_url, "REPORT", "1", &body).await?;
+        out.extend(batch);
+    }
+    Ok(out)
 }
 
 async fn discover_addressbooks(
