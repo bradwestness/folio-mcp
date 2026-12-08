@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="folio-mcp isometric Win95 pixel logo" width="128" height="128">
+  <img src="assets/logo.png" alt="folio-mcp BeOS-style isometric logo" width="140" height="140">
 </p>
 
 <h1 align="center">folio-mcp</h1>
