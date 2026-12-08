@@ -12,7 +12,8 @@ use tokio_rustls::TlsAcceptor;
 use folio_mcp::keyring_store;
 use folio_mcp::mail::mime::MailSearchQuery;
 use folio_mcp::mail::{
-    list_mailboxes_with_roots, read_message_with_roots, search_messages_with_roots,
+    list_mailboxes_with_roots, read_message_with_roots, read_thread_with_roots,
+    search_messages_with_roots,
 };
 use folio_mcp::model::{AuthMethod, ImapEndpoint};
 use folio_mcp::sanitize::SecretString;
@@ -205,12 +206,147 @@ async fn tls_imap_xoauth2_and_login_are_strictly_read_only() {
         .expect("read_message");
     assert!(detail.body_text.contains("Hello from mock TLS IMAP!"));
 
-    // Verify the client NEVER issued SELECT, STORE, or EXPUNGE.
+    // Verify the client NEVER issued SELECT, STORE, or EXPUNGE, and bounded BODY.PEEK[] fetch.
     let commands = server.seen_commands.lock().expect("lock commands");
     assert!(commands.iter().any(|c| c.starts_with("EXAMINE ")));
+    assert!(commands.iter().any(|c| c.contains("BODY.PEEK[]<0.")));
     assert!(!commands.iter().any(|c| c.starts_with("SELECT ")));
     assert!(!commands.iter().any(|c| c.contains("STORE ")));
     assert!(!commands.iter().any(|c| c.contains("EXPUNGE")));
+}
+
+async fn handle_unilateral_imap_client<S>(stream: S, saw_logout_srv: Arc<Mutex<bool>>)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let mut reader = BufReader::new(stream);
+    let _ = reader
+        .get_mut()
+        .write_all(b"* OK [CAPABILITY IMAP4rev1] Mock IMAP\r\n")
+        .await;
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let Ok(n) = reader.read_line(&mut line).await else {
+            break;
+        };
+        if n == 0 {
+            break;
+        }
+        let Some((tag, rest)) = line.trim().split_once(' ') else {
+            continue;
+        };
+        let upper = rest.to_ascii_uppercase();
+        let reply = if upper.starts_with("LOGIN ") {
+            format!("{tag} OK LOGIN ok\r\n")
+        } else if upper == "CAPABILITY" {
+            format!("* CAPABILITY IMAP4rev1 X-GM-EXT-1\r\n{tag} OK CAPABILITY\r\n")
+        } else if upper.starts_with("EXAMINE ") {
+            format!("* 5 EXISTS\r\n{tag} OK [READ-ONLY] EXAMINE\r\n")
+        } else if upper.starts_with("UID SEARCH ") {
+            format!("* SEARCH 42\r\n{tag} OK UID SEARCH\r\n")
+        } else if upper.starts_with("UID FETCH ") {
+            let len = SAMPLE_RFC5322.len();
+            if upper.contains("HEADER.FIELDS") {
+                format!(
+                    "* 3 FETCH (FLAGS (\\Seen))\r\n\
+                     * 4 FETCH (UID 999 FLAGS (\\Flagged))\r\n\
+                     * 1 FETCH (UID 42 FLAGS (\\Seen))\r\n\
+                     * 1 FETCH (UID 42 FLAGS (\\Seen) BODY[HEADER.FIELDS (FROM TO SUBJECT DATE MESSAGE-ID)] {{{len}}}\r\n\
+                     {SAMPLE_RFC5322})\r\n\
+                     {tag} OK UID FETCH\r\n"
+                )
+            } else {
+                format!(
+                    "* 3 FETCH (FLAGS (\\Seen))\r\n\
+                     * 1 FETCH (UID 42 FLAGS (\\Seen))\r\n\
+                     * 1 FETCH (UID 42 FLAGS (\\Seen) BODY[]<0> {{{len}}}\r\n\
+                     {SAMPLE_RFC5322})\r\n\
+                     * 4 FETCH (UID 999 FLAGS (\\Flagged))\r\n\
+                     {tag} OK UID FETCH\r\n"
+                )
+            }
+        } else if upper == "LOGOUT" {
+            if let Ok(mut g) = saw_logout_srv.lock() {
+                *g = true;
+            }
+            let _ = reader
+                .get_mut()
+                .write_all(format!("* BYE\r\n{tag} OK LOGOUT\r\n").as_bytes())
+                .await;
+            break;
+        } else {
+            format!("{tag} BAD unsupported\r\n")
+        };
+        if reader.get_mut().write_all(reply.as_bytes()).await.is_err() {
+            break;
+        }
+    }
+}
+
+#[tokio::test]
+async fn imap_ignores_unilateral_fetch_frames_and_matches_requested_uid() {
+    let cert = rcgen::generate_simple_self_signed(vec!["localhost".to_string()])
+        .expect("generate self-signed cert");
+    let cert_der = CertificateDer::from(cert.cert.der().to_vec());
+    let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der()));
+    let mut roots = RootCertStore::empty();
+    roots.add(cert_der.clone()).expect("add test root cert");
+    let server_cfg = ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert_der], key_der)
+        .expect("server TLS config");
+    let acceptor = TlsAcceptor::from(Arc::new(server_cfg));
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let saw_logout = Arc::new(Mutex::new(false));
+    let saw_logout_srv = Arc::clone(&saw_logout);
+
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let acceptor = acceptor.clone();
+            let saw_logout_srv = Arc::clone(&saw_logout_srv);
+            tokio::spawn(async move {
+                if let Ok(tls) = acceptor.accept(stream).await {
+                    handle_unilateral_imap_client(tls, saw_logout_srv).await;
+                }
+            });
+        }
+    });
+
+    let ep = ImapEndpoint {
+        host: "localhost".into(),
+        port,
+        use_tls: true,
+        auth: AuthMethod::Password {
+            username: "tester@example.com".into(),
+            password: SecretString::new("pass"),
+        },
+    };
+    let summaries = search_messages_with_roots(&ep, &MailSearchQuery::default(), 10, roots.clone())
+        .await
+        .expect("search_messages ignoring unilateral FETCH");
+    assert_eq!(summaries.len(), 1);
+    assert_eq!(summaries[0].uid, 42);
+    assert_eq!(summaries[0].subject, "Cross-Platform Test");
+
+    let detail = read_message_with_roots(&ep, "INBOX", 42, 4096, roots.clone())
+        .await
+        .expect("read_message ignoring unilateral FETCH");
+    assert_eq!(detail.summary.uid, 42);
+    assert!(detail.body_text.contains("Hello from mock TLS IMAP!"));
+
+    let thread = read_thread_with_roots(&ep, "INBOX", "123456789", 10, 4096, roots)
+        .await
+        .expect("read_thread ignoring split flag-only FETCH frame for requested UID");
+    assert_eq!(thread.len(), 1);
+    assert_eq!(thread[0].summary.uid, 42);
+    assert!(thread[0].body_text.contains("Hello from mock TLS IMAP!"));
+    assert!(
+        *saw_logout.lock().expect("lock"),
+        "stream must be drained cleanly before LOGOUT"
+    );
 }
 
 /// Exercises the real native OS keyring (macOS Keychain / Windows Credential Manager / Linux Secret Service).

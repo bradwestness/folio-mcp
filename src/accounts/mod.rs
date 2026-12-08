@@ -5,12 +5,15 @@
 
 #[cfg(target_os = "linux")]
 pub mod goa;
+#[cfg(target_os = "linux")]
+mod goa_parse;
 
 use crate::config::{AppConfig, ManualAccountConfig};
 use crate::error::{FolioError, Result};
 use crate::keyring_store;
 use crate::model::{
     AccountCapabilities, AccountSource, AccountSummary, AuthMethod, HttpEndpoint, ImapEndpoint,
+    SmtpEndpoint,
 };
 
 /// Diagnostic status reported by `folio-mcp doctor`.
@@ -115,8 +118,30 @@ impl AccountManager {
         match account {
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => goa::resolve_imap(&rec).await,
-            DiscoveredAccount::Manual(cfg) => resolve_manual_imap(&cfg),
+            DiscoveredAccount::Manual(cfg) => resolve_manual_imap(&cfg).await,
         }
+    }
+
+    /// Resolves an account's outbound SMTP endpoint and live auth credentials.
+    pub async fn resolve_smtp(&self, account_id: &str) -> Result<SmtpEndpoint> {
+        let account = self.find_account(account_id).await?;
+        match account {
+            #[cfg(target_os = "linux")]
+            DiscoveredAccount::Goa(rec) => goa::resolve_smtp(&rec).await,
+            DiscoveredAccount::Manual(cfg) => resolve_manual_smtp(&cfg).await,
+        }
+    }
+
+    /// Returns the best sender email address for an account (for draft `From:` headers).
+    pub async fn resolve_account_email(&self, account_id: &str) -> Result<String> {
+        let account = self.find_account(account_id).await?;
+        let summary = account.summary();
+        summary.email.ok_or_else(|| {
+            FolioError::Config(format!(
+                "account '{}' does not expose an email address",
+                summary.id
+            ))
+        })
     }
 
     /// Resolves an account's CalDAV HTTP endpoint and live auth credentials.
@@ -125,7 +150,7 @@ impl AccountManager {
         match account {
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => goa::resolve_caldav(&rec).await,
-            DiscoveredAccount::Manual(cfg) => resolve_manual_caldav(&cfg),
+            DiscoveredAccount::Manual(cfg) => resolve_manual_caldav(&cfg).await,
         }
     }
 
@@ -135,7 +160,7 @@ impl AccountManager {
         match account {
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => goa::resolve_carddav(&rec).await,
-            DiscoveredAccount::Manual(cfg) => resolve_manual_carddav(&cfg),
+            DiscoveredAccount::Manual(cfg) => resolve_manual_carddav(&cfg).await,
         }
     }
 
@@ -145,7 +170,7 @@ impl AccountManager {
         match account {
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => goa::resolve_tasks(&rec).await,
-            DiscoveredAccount::Manual(cfg) => Ok((resolve_manual_caldav(&cfg)?, false)),
+            DiscoveredAccount::Manual(cfg) => Ok((resolve_manual_caldav(&cfg).await?, false)),
         }
     }
 
@@ -221,7 +246,7 @@ fn manual_summary(cfg: &ManualAccountConfig) -> AccountSummary {
     }
 }
 
-fn resolve_manual_imap(cfg: &ManualAccountConfig) -> Result<ImapEndpoint> {
+async fn resolve_manual_imap(cfg: &ManualAccountConfig) -> Result<ImapEndpoint> {
     let host = cfg
         .imap_host
         .clone()
@@ -239,7 +264,7 @@ fn resolve_manual_imap(cfg: &ManualAccountConfig) -> Result<ImapEndpoint> {
                 cfg.id
             ))
         })?;
-    let password = keyring_store::get_secret(&cfg.id, "imap")?;
+    let password = keyring_store::get_secret_async(&cfg.id, "imap").await?;
     Ok(ImapEndpoint {
         host,
         port: cfg.imap_port,
@@ -248,7 +273,40 @@ fn resolve_manual_imap(cfg: &ManualAccountConfig) -> Result<ImapEndpoint> {
     })
 }
 
-fn resolve_manual_caldav(cfg: &ManualAccountConfig) -> Result<HttpEndpoint> {
+async fn resolve_manual_smtp(cfg: &ManualAccountConfig) -> Result<SmtpEndpoint> {
+    let host = cfg
+        .smtp_host
+        .clone()
+        .ok_or_else(|| FolioError::UnsupportedCapability {
+            account: cfg.id.clone(),
+            capability: "smtp",
+        })?;
+    let username = cfg
+        .smtp_username
+        .clone()
+        .or_else(|| cfg.imap_username.clone())
+        .or_else(|| cfg.email.clone())
+        .ok_or_else(|| {
+            FolioError::Config(format!(
+                "manual account '{}' needs `smtp_username` or `email`",
+                cfg.id
+            ))
+        })?;
+    let from_address = cfg.email.clone().unwrap_or_else(|| username.clone());
+    let password = match keyring_store::get_secret_async(&cfg.id, "smtp").await {
+        Ok(secret) => secret,
+        Err(_) => keyring_store::get_secret_async(&cfg.id, "imap").await?,
+    };
+    Ok(SmtpEndpoint {
+        host,
+        port: cfg.smtp_port,
+        use_implicit_tls: cfg.smtp_port == 465,
+        from_address,
+        auth: AuthMethod::Password { username, password },
+    })
+}
+
+async fn resolve_manual_caldav(cfg: &ManualAccountConfig) -> Result<HttpEndpoint> {
     let base_url = cfg
         .caldav_url
         .clone()
@@ -267,15 +325,17 @@ fn resolve_manual_caldav(cfg: &ManualAccountConfig) -> Result<HttpEndpoint> {
                 cfg.id
             ))
         })?;
-    let password = keyring_store::get_secret(&cfg.id, "caldav")
-        .or_else(|_| keyring_store::get_secret(&cfg.id, "imap"))?;
+    let password = match keyring_store::get_secret_async(&cfg.id, "caldav").await {
+        Ok(secret) => secret,
+        Err(_) => keyring_store::get_secret_async(&cfg.id, "imap").await?,
+    };
     Ok(HttpEndpoint {
         base_url,
         auth: AuthMethod::Password { username, password },
     })
 }
 
-fn resolve_manual_carddav(cfg: &ManualAccountConfig) -> Result<HttpEndpoint> {
+async fn resolve_manual_carddav(cfg: &ManualAccountConfig) -> Result<HttpEndpoint> {
     let base_url = cfg
         .carddav_url
         .clone()
@@ -295,9 +355,13 @@ fn resolve_manual_carddav(cfg: &ManualAccountConfig) -> Result<HttpEndpoint> {
                 cfg.id
             ))
         })?;
-    let password = keyring_store::get_secret(&cfg.id, "carddav")
-        .or_else(|_| keyring_store::get_secret(&cfg.id, "caldav"))
-        .or_else(|_| keyring_store::get_secret(&cfg.id, "imap"))?;
+    let password = match keyring_store::get_secret_async(&cfg.id, "carddav").await {
+        Ok(secret) => secret,
+        Err(_) => match keyring_store::get_secret_async(&cfg.id, "caldav").await {
+            Ok(secret) => secret,
+            Err(_) => keyring_store::get_secret_async(&cfg.id, "imap").await?,
+        },
+    };
     Ok(HttpEndpoint {
         base_url,
         auth: AuthMethod::Password { username, password },

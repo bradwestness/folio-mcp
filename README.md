@@ -22,12 +22,9 @@ Instead of setting up fragile cloud OAuth apps or pasting plaintext email passwo
 - **Zero-config Linux desktop accounts:** Auto-discovers Google, Nextcloud, Microsoft 365, and generic IMAP/CalDAV/CardDAV accounts already signed into **GNOME Online Accounts** (`org.gnome.OnlineAccounts` over D-Bus via pure-Rust `zbus`).
 - **Universal open-protocol core:** Works on any OS with manual accounts configured in `~/.config/folio-mcp/config.toml` and secrets stored safely in the native OS keyring (Linux Secret Service, macOS Keychain, Windows Credential Manager).
 - **Gmail-native IMAP search:** Uses `AUTHENTICATE XOAUTH2` and Gmail's `X-GM-RAW` / `X-GM-THRID` / `X-GM-LABELS` IMAP extensions when available, with standard IMAP `SEARCH` fallback for every other provider.
-- **Unified PIM toolset (11 read-only tools):**
-  - `list_accounts`
-  - `list_mailboxes`, `search_messages`, `read_message`, `read_thread`
-  - `list_calendars`, `list_events`
-  - `search_contacts`, `get_contact`
-  - `list_task_lists`, `list_tasks`
+- **Unified PIM toolset (11 read-only tools + 8 opt-in write tools):**
+  - Read-only (always enabled): `list_accounts`, `list_mailboxes`, `search_messages`, `read_message`, `read_thread`, `list_calendars`, `list_events`, `search_contacts`, `get_contact`, `list_task_lists`, `list_tasks`
+  - Opt-in writes (disabled by default; enable selectively via `--allow-drafts`, `--allow-triage`, `--allow-calendar-writes`, `--allow-contact-writes`, `--allow-task-writes`, `--allow-safe-writes`, or `--allow-send`): `create_draft`, `triage_message`, `create_event`, `delete_event`, `create_contact`, `create_task`, `complete_task`, `send_email`
 - **Safety-first by design:**
   - Opens IMAP mailboxes strictly with `EXAMINE` (read-only—never marks messages read or deletes mail).
   - Strictly token-blind: OAuth tokens and passwords never enter tool outputs, stdout, or logs.

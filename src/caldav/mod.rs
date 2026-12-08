@@ -1,8 +1,9 @@
 //! CalDAV client (`PROPFIND` discovery + `calendar-query` `REPORT` for `VEVENT` & `VTODO`).
 
 pub mod ics;
+pub mod write;
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Datelike, Duration, Utc};
 
 use crate::caldav::ics::{parse_vevents, parse_vtodos};
 use crate::error::{FolioError, Result};
@@ -88,7 +89,10 @@ pub async fn list_events(
 
     let now = Utc::now();
     let start_dt = parse_query_datetime(start, now)?;
-    let end_dt = parse_query_datetime(end, start_dt + Duration::days(7))?;
+    let default_end = start_dt
+        .checked_add_signed(Duration::days(7))
+        .ok_or_else(|| FolioError::InvalidArgument("event query start is out of range".into()))?;
+    let end_dt = parse_query_datetime(end, default_end)?;
 
     let start_ical = start_dt.format("%Y%m%dT%H%M%SZ");
     let end_ical = end_dt.format("%Y%m%dT%H%M%SZ");
@@ -206,7 +210,9 @@ fn extract_calendars(base_url: &str, responses: &[DavResponse]) -> Vec<CalendarS
         if !r.resource_types.iter().any(|t| t == "calendar") {
             continue;
         }
-        let id = resolve_href(base_url, &r.href).unwrap_or_else(|_| r.href.clone());
+        let Ok(id) = resolve_href(base_url, &r.href) else {
+            continue;
+        };
         let name = r
             .display_name
             .clone()
@@ -228,11 +234,22 @@ pub fn parse_query_datetime(raw: Option<&str>, default: DateTime<Utc>) -> Result
         return Ok(default);
     };
     if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
-        return Ok(dt.with_timezone(&Utc));
+        let utc = dt.with_timezone(&Utc);
+        if !(1..=9999).contains(&utc.year()) {
+            return Err(FolioError::InvalidArgument(format!(
+                "date/time year out of RFC 5545 range (0001..=9999): '{s}'"
+            )));
+        }
+        return Ok(utc);
     }
     if let Ok(naive) = chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
         && let Some(ndt) = naive.and_hms_opt(0, 0, 0)
     {
+        if !(1..=9999).contains(&naive.year()) {
+            return Err(FolioError::InvalidArgument(format!(
+                "date year out of RFC 5545 range (0001..=9999): '{s}'"
+            )));
+        }
         return Ok(ndt.and_utc());
     }
     Err(FolioError::InvalidArgument(format!(

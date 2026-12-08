@@ -4,11 +4,11 @@ use std::io::{self, Read};
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use tracing_subscriber::EnvFilter;
 
 use folio_mcp::accounts::AccountManager;
-use folio_mcp::config::load_config;
+use folio_mcp::config::{WritesConfig, load_config};
 use folio_mcp::keyring_store;
 use folio_mcp::mcp::serve_stdio;
 use folio_mcp::sanitize::SecretString;
@@ -28,10 +28,50 @@ struct Cli {
     command: Option<Command>,
 }
 
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Default, Args)]
+struct ServeWriteFlags {
+    /// Enable saving email drafts via IMAP APPEND (`create_draft`).
+    #[arg(long)]
+    allow_drafts: bool,
+    /// Enable reversible mail triage (`triage_message`: read/unread/star/archive/label).
+    #[arg(long)]
+    allow_triage: bool,
+    /// Enable creating/deleting calendar events via CalDAV (`create_event`, `delete_event`).
+    #[arg(long)]
+    allow_calendar_writes: bool,
+    /// Enable creating/completing tasks (`create_task`, `complete_task`).
+    #[arg(long)]
+    allow_task_writes: bool,
+    /// Enable creating contacts via CardDAV (`create_contact`).
+    #[arg(long)]
+    allow_contact_writes: bool,
+    /// Convenience flag enabling drafts, triage, calendar, task, and contact writes (keeps `send_email` OFF).
+    #[arg(long)]
+    allow_safe_writes: bool,
+    /// Enable irreversible outbound email sending via TLS SMTP (`send_email`).
+    #[arg(long)]
+    allow_send: bool,
+}
+
+impl ServeWriteFlags {
+    fn apply_to(&self, writes: &mut WritesConfig) {
+        if self.allow_safe_writes {
+            writes.enable_safe_writes();
+        }
+        writes.drafts |= self.allow_drafts;
+        writes.triage |= self.allow_triage;
+        writes.calendar |= self.allow_calendar_writes;
+        writes.tasks |= self.allow_task_writes;
+        writes.contacts |= self.allow_contact_writes;
+        writes.send |= self.allow_send;
+    }
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Run the MCP stdio JSON-RPC 2.0 server (default when no subcommand is given).
-    Serve,
+    Serve(ServeWriteFlags),
     /// Print discovered accounts and enabled capabilities as JSON (never prints secrets).
     Accounts,
     /// Check OS account broker readiness and print a diagnostic summary.
@@ -49,7 +89,7 @@ enum SecretAction {
     Set {
         /// Account ID matching `[[accounts]].id` in `config.toml`.
         account_id: String,
-        /// Service scope (`imap`, `caldav`, or `carddav`).
+        /// Service scope (`imap`, `smtp`, `caldav`, or `carddav`).
         #[arg(long, default_value = "imap")]
         service: String,
     },
@@ -57,7 +97,7 @@ enum SecretAction {
     Delete {
         /// Account ID matching `[[accounts]].id` in `config.toml`.
         account_id: String,
-        /// Service scope (`imap`, `caldav`, or `carddav`).
+        /// Service scope (`imap`, `smtp`, `caldav`, or `carddav`).
         #[arg(long, default_value = "imap")]
         service: String,
     },
@@ -74,20 +114,26 @@ async fn main() -> Result<()> {
         .init();
 
     let cli = Cli::parse();
-    let cfg = load_config(cli.config.as_deref()).context("failed to load folio-mcp config")?;
-    let manager = AccountManager::new(cfg);
+    let mut cfg = load_config(cli.config.as_deref()).context("failed to load folio-mcp config")?;
 
-    match cli.command.unwrap_or(Command::Serve) {
-        Command::Serve => {
+    match cli
+        .command
+        .unwrap_or_else(|| Command::Serve(ServeWriteFlags::default()))
+    {
+        Command::Serve(flags) => {
+            flags.apply_to(&mut cfg.writes);
+            let manager = AccountManager::new(cfg);
             serve_stdio(&manager)
                 .await
                 .context("MCP stdio server error")?;
         }
         Command::Accounts => {
+            let manager = AccountManager::new(cfg);
             let accounts = manager.list_accounts().await?;
             println!("{}", serde_json::to_string_pretty(&accounts)?);
         }
         Command::Doctor => {
+            let manager = AccountManager::new(cfg);
             let report = manager.doctor().await;
             println!("folio-mcp doctor (os: {})", report.os);
             for (name, status) in &report.checks {
@@ -157,9 +203,9 @@ fn handle_secret_action(action: SecretAction) -> Result<()> {
 }
 
 fn validate_service(service: &str) -> Result<()> {
-    if matches!(service, "imap" | "caldav" | "carddav") {
+    if matches!(service, "imap" | "smtp" | "caldav" | "carddav") {
         Ok(())
     } else {
-        bail!("invalid --service '{service}' (expected one of: imap, caldav, carddav)")
+        bail!("invalid --service '{service}' (expected one of: imap, smtp, caldav, carddav)")
     }
 }

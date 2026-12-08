@@ -12,10 +12,11 @@ Connecting an AI agent to personal email and calendars carries real risk—both 
 
 Because Google's IMAP `XOAUTH2` scope (`https://mail.google.com/`) is all-or-nothing at the OAuth layer, **`folio-mcp` itself enforces the read-only safety boundary**:
 
-- Every IMAP mailbox open uses `EXAMINE` (read-only), never `SELECT`.
+- Every IMAP mailbox open in read tools uses `EXAMINE` (read-only), never `SELECT`.
 - Every header/body fetch uses `BODY.PEEK[...]` so reading messages never sets `\Seen`.
-- No `STORE`, `COPY`, `MOVE`, `DELETE`, `EXPUNGE`, or SMTP `SEND` commands exist in the codebase (verified by our loopback mock IMAP test in `tests/imap_mock.rs`).
-- All CalDAV/CardDAV/Tasks requests are read-only `PROPFIND`, `REPORT`, and `GET` calls.
+- All write tools (`create_draft`, `triage_message`, `create_event`, `delete_event`, `create_contact`, `create_task`, `complete_task`, `send_email`) are **disabled by default**, omitted from `tools/list`, and rejected at dispatch time with `WriteDisabled` unless the matching scope is explicitly enabled via CLI flags or `[writes]` in `config.toml`.
+- Outbound email sending (`--allow-send` / `writes.send`) is kept separate even from `--allow-safe-writes`, advertises `destructiveHint: true`, enforces TLS (implicit TLS 465 or mandatory `STARTTLS` 587), and validates all envelope/header addresses against CR/LF/NUL injection.
+- All default CalDAV/CardDAV/Tasks read requests are read-only `PROPFIND`, `REPORT`, and `GET` calls.
 
 ## 3. Prompt-Injection Hygiene & Bounds
 

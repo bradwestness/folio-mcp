@@ -9,7 +9,9 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use folio_mcp::accounts::AccountManager;
 use folio_mcp::caldav;
 use folio_mcp::carddav;
-use folio_mcp::config::{AppConfig, DiscoveryConfig, ManualAccountConfig, SafetyConfig};
+use folio_mcp::config::{
+    AppConfig, DiscoveryConfig, ManualAccountConfig, SafetyConfig, WritesConfig,
+};
 use folio_mcp::mcp::serve_io;
 use folio_mcp::model::{AuthMethod, HttpEndpoint};
 use folio_mcp::sanitize::SecretString;
@@ -29,6 +31,7 @@ fn test_endpoint(base_url: String) -> HttpEndpoint {
 async fn mcp_stdio_handshake_tools_list_and_accounts() {
     let config = AppConfig {
         safety: SafetyConfig::default(),
+        writes: WritesConfig::default(),
         discovery: DiscoveryConfig {
             gnome_online_accounts: false,
             allow_accounts: Vec::new(),
@@ -41,6 +44,9 @@ async fn mcp_stdio_handshake_tools_list_and_accounts() {
             imap_host: Some("imap.fastmail.com".into()),
             imap_port: 993,
             imap_username: None,
+            smtp_host: None,
+            smtp_port: 465,
+            smtp_username: None,
             caldav_url: Some("https://caldav.fastmail.com/dav/".into()),
             caldav_username: None,
             carddav_url: Some("https://carddav.fastmail.com/dav/".into()),
