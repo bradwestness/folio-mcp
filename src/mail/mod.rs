@@ -38,7 +38,15 @@ impl Authenticator for XOAuth2Authenticator {
 
 /// Lists all mailboxes/folders visible on the IMAP account.
 pub async fn list_mailboxes(endpoint: &ImapEndpoint) -> Result<Vec<MailboxSummary>> {
-    let mut session = connect_and_authenticate(endpoint).await?;
+    list_mailboxes_with_roots(endpoint, default_root_store()).await
+}
+
+/// Lists mailboxes using a custom TLS [`RootCertStore`] (enables offline loopback TLS tests).
+pub async fn list_mailboxes_with_roots(
+    endpoint: &ImapEndpoint,
+    roots: RootCertStore,
+) -> Result<Vec<MailboxSummary>> {
+    let mut session = connect_and_authenticate(endpoint, roots).await?;
     let mut mailboxes = Vec::new();
     {
         let mut stream = session
@@ -67,7 +75,17 @@ pub async fn search_messages(
     params: &MailSearchQuery,
     limit: usize,
 ) -> Result<Vec<MessageSummary>> {
-    let mut session = connect_and_authenticate(endpoint).await?;
+    search_messages_with_roots(endpoint, params, limit, default_root_store()).await
+}
+
+/// Searches messages using a custom TLS [`RootCertStore`] (enables offline loopback TLS tests).
+pub async fn search_messages_with_roots(
+    endpoint: &ImapEndpoint,
+    params: &MailSearchQuery,
+    limit: usize,
+    roots: RootCertStore,
+) -> Result<Vec<MessageSummary>> {
+    let mut session = connect_and_authenticate(endpoint, roots).await?;
     let supports_gmail = has_gmail_extensions(&mut session).await;
     let mailbox = params.mailbox.as_deref().unwrap_or("INBOX");
 
@@ -135,7 +153,18 @@ pub async fn read_message(
     uid: u32,
     max_body_chars: usize,
 ) -> Result<MessageDetail> {
-    let mut session = connect_and_authenticate(endpoint).await?;
+    read_message_with_roots(endpoint, mailbox, uid, max_body_chars, default_root_store()).await
+}
+
+/// Fetches a single message using a custom TLS [`RootCertStore`] (enables offline loopback TLS tests).
+pub async fn read_message_with_roots(
+    endpoint: &ImapEndpoint,
+    mailbox: &str,
+    uid: u32,
+    max_body_chars: usize,
+    roots: RootCertStore,
+) -> Result<MessageDetail> {
+    let mut session = connect_and_authenticate(endpoint, roots).await?;
     let supports_gmail = has_gmail_extensions(&mut session).await;
 
     session
@@ -191,7 +220,7 @@ pub async fn read_thread(
         ));
     }
 
-    let mut session = connect_and_authenticate(endpoint).await?;
+    let mut session = connect_and_authenticate(endpoint, default_root_store()).await?;
     if !has_gmail_extensions(&mut session).await {
         let _ = session.logout().await;
         return Err(FolioError::Protocol(
@@ -258,7 +287,16 @@ pub async fn read_thread(
     Ok(messages)
 }
 
-async fn connect_and_authenticate(endpoint: &ImapEndpoint) -> Result<TlsImapSession> {
+fn default_root_store() -> RootCertStore {
+    let mut roots = RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    roots
+}
+
+async fn connect_and_authenticate(
+    endpoint: &ImapEndpoint,
+    roots: RootCertStore,
+) -> Result<TlsImapSession> {
     if !endpoint.use_tls {
         return Err(FolioError::Protocol(
             "refusing unencrypted plaintext IMAP connection; TLS (port 993) is required".into(),
@@ -270,8 +308,6 @@ async fn connect_and_authenticate(endpoint: &ImapEndpoint) -> Result<TlsImapSess
         .await
         .map_err(|err| FolioError::Protocol(format!("IMAP TCP connect to {addr} failed: {err}")))?;
 
-    let mut roots = RootCertStore::empty();
-    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let tls_config = ClientConfig::builder()
         .with_root_certificates(roots)
         .with_no_client_auth();

@@ -29,3 +29,15 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Test
         run: cargo test
+      - name: Native Windows Credential Manager smoke test
+        if: runner.os == 'Windows'
+        run: cargo test --test imap_mock -- --ignored keyring_roundtrip_smoke
+      - name: Native macOS Keychain smoke test
+        if: runner.os == 'macOS'
+        run: |
+          KC="$RUNNER_TEMP/folio-ci.keychain-db"
+          security create-keychain -p "ci-pass" "$KC"
+          security default-keychain -s "$KC"
+          security unlock-keychain -p "ci-pass" "$KC"
+          cargo test --test imap_mock -- --ignored keyring_roundtrip_smoke
+          security delete-keychain "$KC"
