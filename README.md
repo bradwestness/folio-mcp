@@ -1,6 +1,12 @@
-# folio-mcp
+<p align="center">
+  <img src="assets/logo.svg" alt="folio-mcp isometric Win95 pixel logo" width="128" height="128">
+</p>
 
-A lightweight, pure-Rust, **token-blind, read-only-by-default** Model Context Protocol (MCP) server that gives AI coding and assistant agents access to your **system Mail, Calendar, Contacts, and Tasks**.
+<h1 align="center">folio-mcp</h1>
+
+<p align="center">
+  A lightweight, pure-Rust, <strong>token-blind, read-only-by-default</strong> Model Context Protocol (MCP) server for your <strong>system Mail, Calendar, Contacts, and Tasks</strong>.
+</p>
 
 Instead of setting up fragile cloud OAuth apps or pasting plaintext email passwords into JSON config files, `folio-mcp` bridges your desktop's native account store (starting with **GNOME Online Accounts** on Linux) and standard open protocols (**IMAP**, **CalDAV**, **CardDAV**, and OS keyrings) behind a single cross-platform MCP tool surface.
 
