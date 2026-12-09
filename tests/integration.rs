@@ -37,6 +37,8 @@ async fn mcp_stdio_handshake_tools_list_and_accounts() {
         discovery: DiscoveryConfig {
             gnome_online_accounts: false,
             evolution_data_server: false,
+            macos_native: false,
+            macos_mail_app: false,
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },
@@ -816,6 +818,8 @@ fn empty_manager() -> AccountManager {
         discovery: DiscoveryConfig {
             gnome_online_accounts: false,
             evolution_data_server: false,
+            macos_native: false,
+            macos_mail_app: false,
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },
@@ -1041,6 +1045,8 @@ fn manager_with_padded_account(name_len: usize) -> AccountManager {
         discovery: DiscoveryConfig {
             gnome_online_accounts: false,
             evolution_data_server: false,
+            macos_native: false,
+            macos_mail_app: false,
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },

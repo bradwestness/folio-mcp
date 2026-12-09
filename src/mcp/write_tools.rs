@@ -10,6 +10,7 @@ use crate::caldav::write::{self as caldav_write, NewCalendarEvent};
 use crate::carddav::write::{self as carddav_write, NewContact};
 use crate::eds::sexp::has_eds_calendar_id_prefix;
 use crate::error::{FolioError, Result};
+use crate::macos::has_ek_id_prefix;
 use crate::mail::smtp;
 use crate::mail::write::{
     self as mail_write, MAX_OUTBOUND_BODY_BYTES, MailTriageAction, OutboundEmail,
@@ -213,6 +214,22 @@ fn reject_eds_write_calendar_id(calendar_id: Option<&str>) -> Result<()> {
                 .into(),
         ));
     }
+    if calendar_id.is_some_and(has_ek_id_prefix) {
+        return Err(FolioError::InvalidArgument(
+            "calendar writes require a CalDAV calendar URL (or omit calendar_id for the primary calendar); 'ek:' IDs are read-only macOS EventKit identifiers"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+fn reject_ek_write_list_id(list_id: Option<&str>) -> Result<()> {
+    if list_id.is_some_and(has_ek_id_prefix) {
+        return Err(FolioError::InvalidArgument(
+            "task writes require a Google Tasks or CalDAV list ID; 'ek:' IDs are read-only macOS EventKit identifiers"
+                .into(),
+        ));
+    }
     Ok(())
 }
 
@@ -246,8 +263,10 @@ async fn handle_create_contact(manager: &AccountManager, args: &Value) -> Result
 async fn handle_create_task(manager: &AccountManager, args: &Value) -> Result<Value> {
     reject_unknown_keys(args, &["account", "list_id", "title", "notes", "due"])?;
     let account = req_str(args, "account", MAX_ACCOUNT_ARG_BYTES)?;
+    let list_id = opt_str(args, "list_id", MAX_CALENDAR_ID_ARG_BYTES)?.map(ToString::to_string);
+    reject_ek_write_list_id(list_id.as_deref())?;
     let input = NewTask {
-        list_id: opt_str(args, "list_id", MAX_CALENDAR_ID_ARG_BYTES)?.map(ToString::to_string),
+        list_id,
         title: req_str(args, "title", MAX_QUERY_ARG_BYTES)?.to_string(),
         notes: opt_str(args, "notes", MAX_WRITE_TEXT_ARG_BYTES)?.map(ToString::to_string),
         due: opt_str(args, "due", MAX_DATE_ARG_BYTES)?.map(ToString::to_string),
@@ -261,6 +280,7 @@ async fn handle_complete_task(manager: &AccountManager, args: &Value) -> Result<
     reject_unknown_keys(args, &["account", "list_id", "task_id"])?;
     let account = req_str(args, "account", MAX_ACCOUNT_ARG_BYTES)?;
     let list_id = opt_str(args, "list_id", MAX_CALENDAR_ID_ARG_BYTES)?;
+    reject_ek_write_list_id(list_id)?;
     let task_id = req_str(args, "task_id", MAX_IDENTIFIER_ARG_BYTES)?;
     let (ep, is_google) = manager.resolve_tasks(account).await?;
     let task = tasks_write::complete_task(&ep, is_google, list_id, task_id).await?;

@@ -10,6 +10,7 @@ use crate::eds::sexp::has_eds_calendar_id_prefix;
 #[cfg(target_os = "linux")]
 use crate::eds::sexp::is_http_calendar_id;
 use crate::error::{FolioError, Result};
+use crate::macos::has_ek_id_prefix;
 use crate::model::{CalendarEvent, CalendarSummary, ContactRecord};
 
 impl AccountManager {
@@ -56,6 +57,21 @@ impl AccountManager {
                 let ep = crate::accounts::goa::resolve_caldav(&rec).await?;
                 caldav::list_calendars(&ep).await
             }
+            #[cfg(target_os = "macos")]
+            DiscoveredAccount::MacosNative(summary) => {
+                if !summary.capabilities.calendar {
+                    return Err(FolioError::UnsupportedCapability {
+                        account: summary.id,
+                        capability: "calendar",
+                    });
+                }
+                crate::macos::eventkit::list_calendars().await
+            }
+            #[cfg(target_os = "macos")]
+            DiscoveredAccount::MacosMailApp(summary) => Err(FolioError::UnsupportedCapability {
+                account: summary.id,
+                capability: "calendar",
+            }),
             DiscoveredAccount::Manual(cfg) => {
                 let ep = crate::accounts::manual::resolve_manual_caldav(&cfg).await?;
                 caldav::list_calendars(&ep).await
@@ -78,6 +94,7 @@ impl AccountManager {
         let _ = caldav::resolve_event_query_window(start, end, Utc::now())?;
         let trimmed_cal_id = calendar_id.map(str::trim).filter(|s| !s.is_empty());
         let is_eds_id = trimmed_cal_id.is_some_and(has_eds_calendar_id_prefix);
+        let is_ek_id = trimmed_cal_id.is_some_and(has_ek_id_prefix);
 
         let account = self.find_account(account_id).await?;
         match account {
@@ -89,7 +106,7 @@ impl AccountManager {
                         capability: "calendar",
                     });
                 }
-                if trimmed_cal_id.is_some_and(is_http_calendar_id) {
+                if trimmed_cal_id.is_some_and(is_http_calendar_id) || is_ek_id {
                     return Err(FolioError::InvalidArgument(
                         "eds_local only supports EDS calendar IDs; call list_calendars to inspect valid IDs"
                             .into(),
@@ -108,53 +125,54 @@ impl AccountManager {
             }
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => {
-                if rec.calendar_disabled {
+                self.list_goa_events(
+                    &rec,
+                    trimmed_cal_id,
+                    is_eds_id,
+                    is_ek_id,
+                    start,
+                    end,
+                    limit,
+                    max_body_chars,
+                )
+                .await
+            }
+            #[cfg(target_os = "macos")]
+            DiscoveredAccount::MacosNative(summary) => {
+                if !summary.capabilities.calendar {
                     return Err(FolioError::UnsupportedCapability {
-                        account: rec.summary.id,
+                        account: summary.id,
                         capability: "calendar",
                     });
                 }
-                let try_eds = self.config().discovery.evolution_data_server
-                    && !trimmed_cal_id.is_some_and(is_http_calendar_id);
-                if try_eds {
-                    match crate::eds::list_events_for_scope(
-                        Some(&rec.summary.id),
-                        trimmed_cal_id,
-                        start,
-                        end,
-                        limit,
-                        max_body_chars,
-                    )
-                    .await
-                    {
-                        Ok(Some(events)) => return Ok(events),
-                        Ok(None) => {}
-                        Err(err) => {
-                            if is_eds_id
-                                || matches!(err, FolioError::InvalidArgument(_))
-                                || rec.caldav_url.is_none()
-                            {
-                                return Err(err);
-                            }
-                            tracing::debug!(
-                                "EDS list_events unavailable for '{}', falling back to CalDAV: {err}",
-                                rec.summary.id
-                            );
-                        }
-                    }
-                } else if is_eds_id {
+                if is_eds_id {
                     return Err(FolioError::InvalidArgument(
-                        "EDS calendar IDs ('eds:...') require --eds or [discovery] evolution_data_server = true"
-                            .into(),
+                        "macos_native does not support 'eds:' calendar IDs".into(),
                     ));
                 }
-                let ep = crate::accounts::goa::resolve_caldav(&rec).await?;
-                caldav::list_events(&ep, trimmed_cal_id, start, end, limit, max_body_chars).await
+                crate::macos::eventkit::list_events(
+                    trimmed_cal_id,
+                    start,
+                    end,
+                    limit,
+                    max_body_chars,
+                )
+                .await
             }
+            #[cfg(target_os = "macos")]
+            DiscoveredAccount::MacosMailApp(summary) => Err(FolioError::UnsupportedCapability {
+                account: summary.id,
+                capability: "calendar",
+            }),
             DiscoveredAccount::Manual(cfg) => {
                 if is_eds_id {
                     return Err(FolioError::InvalidArgument(
                         "manual CalDAV accounts do not support 'eds:' calendar IDs".into(),
+                    ));
+                }
+                if is_ek_id {
+                    return Err(FolioError::InvalidArgument(
+                        "manual CalDAV accounts do not support 'ek:' calendar IDs".into(),
                     ));
                 }
                 let ep = crate::accounts::manual::resolve_manual_caldav(&cfg).await?;
@@ -221,6 +239,21 @@ impl AccountManager {
                 let ep = crate::accounts::goa::resolve_carddav(&rec).await?;
                 carddav::search_contacts(&ep, query, limit, max_note_chars).await
             }
+            #[cfg(target_os = "macos")]
+            DiscoveredAccount::MacosNative(summary) => {
+                if !summary.capabilities.contacts {
+                    return Err(FolioError::UnsupportedCapability {
+                        account: summary.id,
+                        capability: "contacts",
+                    });
+                }
+                crate::macos::contacts::search_contacts(query, limit, max_note_chars).await
+            }
+            #[cfg(target_os = "macos")]
+            DiscoveredAccount::MacosMailApp(summary) => Err(FolioError::UnsupportedCapability {
+                account: summary.id,
+                capability: "contacts",
+            }),
             DiscoveredAccount::Manual(cfg) => {
                 let ep = crate::accounts::manual::resolve_manual_carddav(&cfg).await?;
                 carddav::search_contacts(&ep, query, limit, max_note_chars).await
@@ -291,10 +324,87 @@ impl AccountManager {
                 let ep = crate::accounts::goa::resolve_carddav(&rec).await?;
                 carddav::get_contact(&ep, contact_id, max_note_chars).await
             }
+            #[cfg(target_os = "macos")]
+            DiscoveredAccount::MacosNative(summary) => {
+                if !summary.capabilities.contacts {
+                    return Err(FolioError::UnsupportedCapability {
+                        account: summary.id,
+                        capability: "contacts",
+                    });
+                }
+                crate::macos::contacts::get_contact(contact_id, max_note_chars).await
+            }
+            #[cfg(target_os = "macos")]
+            DiscoveredAccount::MacosMailApp(summary) => Err(FolioError::UnsupportedCapability {
+                account: summary.id,
+                capability: "contacts",
+            }),
             DiscoveredAccount::Manual(cfg) => {
                 let ep = crate::accounts::manual::resolve_manual_carddav(&cfg).await?;
                 carddav::get_contact(&ep, contact_id, max_note_chars).await
             }
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[allow(clippy::too_many_arguments)]
+    async fn list_goa_events(
+        &self,
+        rec: &crate::accounts::goa::GoaAccountRecord,
+        trimmed_cal_id: Option<&str>,
+        is_eds_id: bool,
+        is_ek_id: bool,
+        start: Option<&str>,
+        end: Option<&str>,
+        limit: usize,
+        max_body_chars: usize,
+    ) -> Result<Vec<CalendarEvent>> {
+        if rec.calendar_disabled {
+            return Err(FolioError::UnsupportedCapability {
+                account: rec.summary.id.clone(),
+                capability: "calendar",
+            });
+        }
+        if is_ek_id {
+            return Err(FolioError::InvalidArgument(
+                "'ek:' calendar IDs are only supported on macos_native".into(),
+            ));
+        }
+        let try_eds = self.config().discovery.evolution_data_server
+            && !trimmed_cal_id.is_some_and(is_http_calendar_id);
+        if try_eds {
+            match crate::eds::list_events_for_scope(
+                Some(&rec.summary.id),
+                trimmed_cal_id,
+                start,
+                end,
+                limit,
+                max_body_chars,
+            )
+            .await
+            {
+                Ok(Some(events)) => return Ok(events),
+                Ok(None) => {}
+                Err(err) => {
+                    if is_eds_id
+                        || matches!(err, FolioError::InvalidArgument(_))
+                        || rec.caldav_url.is_none()
+                    {
+                        return Err(err);
+                    }
+                    tracing::debug!(
+                        "EDS list_events unavailable for '{}', falling back to CalDAV: {err}",
+                        rec.summary.id
+                    );
+                }
+            }
+        } else if is_eds_id {
+            return Err(FolioError::InvalidArgument(
+                "EDS calendar IDs ('eds:...') require --eds or [discovery] evolution_data_server = true"
+                    .into(),
+            ));
+        }
+        let ep = crate::accounts::goa::resolve_caldav(rec).await?;
+        caldav::list_events(&ep, trimmed_cal_id, start, end, limit, max_body_chars).await
     }
 }

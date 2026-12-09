@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
+### Added
+- **macOS Native Backends (`EventKit` + `Contacts.framework` + Mail.app):**
+  - Native zero-config Calendar, Reminders, and Contacts discovery on macOS (`macos_native`, `AccountSource::MacosNative`, enabled by default via `[discovery] macos_native = true`) powered by `objc2-event-kit` and `objc2-contacts` (`src/macos/{mod,eventkit,eventkit_extract,contacts,normalize,normalize_eventkit,normalize_contacts}.rs`):
+    - **Calendar (`list_calendars`, `list_events`):** Discovers `EKEntityType::Event` calendars with `ek:<id>` scoping, chunks multi-year spans within Apple's 4-year `EventKit` predicate ceiling, maps recurring occurrences/attendees/status/all-day dates cleanly, and sanitizes all fields.
+    - **Reminders (`list_task_lists`, `list_tasks`):** Discovers `EKEntityType::Reminder` lists, uses `predicateForIncompleteRemindersWithDueDateStarting:ending:calendars:` when `include_completed` is false, bridges completion blocks safely with `cancelFetchRequest` timeout cleanup, and formats `NSDateComponents` due dates.
+    - **Contacts (`search_contacts`, `get_contact`):** Enumerates `CNContactStore` with bounded collection (`MAX_MACOS_CONTACTS = 2,000`) and automatic fallback when macOS 13+ denies `CNContactNoteKey` (`CNErrorCodeUnauthorized`), reusing the shared contact query/exact-match engine.
+    - Non-blocking macOS TCC authorization checks in `folio-mcp doctor` and `list_accounts` (never triggering blocking GUI permission modals during diagnostics or discovery).
+  - Optional read-only **Apple Mail.app** backend (`macos_mail_app`, `AccountSource::MacosMailApp`, strictly opt-in via `--macos-mail-app` or `[discovery] macos_mail_app = true`) (`src/macos/{emlx,mail_app,mail_app_sql}.rs`):
+    - Discovers the newest `~/Library/Mail/V<N>/MailData/Envelope Index` and opens SQLite strictly read-only (`SQLITE_OPEN_READ_ONLY` + `PRAGMA query_only = ON`) across modern (`subjects.subject`, `INTEGER`/`REAL` timestamps) and legacy (`subjects.comment`) schemas.
+    - Supports `list_mailboxes`, `search_messages`, `read_message`, and `read_thread` (`conversation_id`), hydrating full RFC 5322 bodies from `.emlx` / `.partial.emlx` files via the shared bounded MIME sanitizer with canonicalized symlink-safe path containment and single-pass deadline-bounded batch walks.
+  - Strictly read-only: rejects `ek:` calendar/task-list IDs on write tools and returns `UnsupportedCapability` for writes against `macos_native` and `macos_mail_app`.
+  - Cross-platform offline integration test suite (`tests/macos.rs`) covering SQLite `Envelope Index` queries, `.emlx` parsing & symlink-escape defenses, `EventKit`/`Contacts` normalizers, and MCP write-gate rejections.
+
 ## [0.4.0] - 2026-12-08
 
 ### Added

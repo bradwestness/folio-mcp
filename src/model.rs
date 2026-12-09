@@ -12,6 +12,10 @@ pub enum AccountSource {
     GnomeOnlineAccounts,
     /// Discovered from Linux Evolution Data Server (EDS) over D-Bus.
     EvolutionDataServer,
+    /// Discovered natively on macOS via `EventKit` (Calendar & Reminders) and `Contacts.framework`.
+    MacosNative,
+    /// Read-only local macOS Apple Mail.app (`Envelope Index` + `.emlx`) store.
+    MacosMailApp,
     /// Configured manually in `~/.config/folio-mcp/config.toml`.
     ManualConfig,
 }

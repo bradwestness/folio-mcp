@@ -375,6 +375,8 @@ fn fastmail_manager(writes: WritesConfig) -> AccountManager {
         discovery: DiscoveryConfig {
             gnome_online_accounts: false,
             evolution_data_server: false,
+            macos_native: false,
+            macos_mail_app: false,
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },
