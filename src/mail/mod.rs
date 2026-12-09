@@ -3,6 +3,7 @@
 //! Strictly uses `EXAMINE` (read-only mailbox selection) and `BODY.PEEK[...]` so
 //! inspecting email never marks messages read, moves mail, or expunges anything.
 
+mod compose;
 mod fetch;
 mod frame_data;
 mod frame_guard;
@@ -33,10 +34,9 @@ use crate::mail::protocol::{
     query_capabilities, validate_mailbox_name,
 };
 pub(crate) use crate::mail::transport::{
-    IMAP_OPERATION_TIMEOUT, IMAP_TIMEOUT, MAX_IMAP_DEFAULT_READ_BYTES, MAX_IMAP_FETCH_FRAMES,
-    MAX_IMAP_LIST_MAILBOXES, MAX_IMAP_READ_MESSAGE_BYTES, MAX_IMAP_SEARCH_READ_BYTES,
-    MAX_IMAP_THREAD_READ_BYTES, TlsImapSession, connect_and_authenticate,
-    connect_and_authenticate_with_budget, default_root_store, imap_timeout, logout_with_timeout,
+    IMAP_OPERATION_TIMEOUT, MAX_IMAP_DEFAULT_READ_BYTES, MAX_IMAP_READ_MESSAGE_BYTES,
+    MAX_IMAP_SEARCH_READ_BYTES, MAX_IMAP_THREAD_READ_BYTES, connect_and_authenticate_with_budget,
+    default_root_store, logout_with_timeout,
 };
 use crate::model::{ImapEndpoint, MailboxSummary, MessageDetail, MessageSummary};
 
@@ -331,12 +331,6 @@ pub async fn read_thread_with_roots(
     messages.sort_by_key(|m| m.summary.uid);
     logout_with_timeout(&mut session).await;
     Ok(messages)
-}
-
-pub(crate) async fn has_gmail_extensions(session: &mut TlsImapSession) -> Result<bool> {
-    let deadline = Instant::now() + IMAP_TIMEOUT;
-    let caps = query_capabilities(session, deadline).await?;
-    Ok(caps.gmail_ext)
 }
 
 fn join_uid_set(uids: &[u32]) -> String {

@@ -17,7 +17,8 @@ use crate::mail::write::{
 };
 use crate::mcp::args::{
     MAX_ACCOUNT_ARG_BYTES, MAX_CALENDAR_ID_ARG_BYTES, MAX_DATE_ARG_BYTES, MAX_IDENTIFIER_ARG_BYTES,
-    MAX_QUERY_ARG_BYTES, expect_object, opt_str, reject_unknown_keys, req_nonzero_u32, req_str,
+    MAX_QUERY_ARG_BYTES, expect_object, opt_bool_opt, opt_str, reject_unknown_keys,
+    req_nonzero_u32, req_str,
 };
 pub use crate::mcp::write_schemas::write_tool_definitions;
 use crate::tasks::write::{self as tasks_write, NewTask};
@@ -129,18 +130,29 @@ async fn handle_create_draft(manager: &AccountManager, args: &Value) -> Result<V
 }
 
 async fn handle_triage_message(manager: &AccountManager, args: &Value) -> Result<Value> {
-    reject_unknown_keys(args, &["account", "mailbox", "uid", "action", "label"])?;
+    reject_unknown_keys(
+        args,
+        &["account", "mailbox", "uid", "action", "label", "mark_read"],
+    )?;
     let account = req_str(args, "account", MAX_ACCOUNT_ARG_BYTES)?;
     let mailbox = opt_str(args, "mailbox", MAX_QUERY_ARG_BYTES)?.unwrap_or("INBOX");
     let uid = req_nonzero_u32(args, "uid")?;
     let action_name = req_str(args, "action", MAX_IDENTIFIER_ARG_BYTES)?;
     let label = opt_str(args, "label", MAX_QUERY_ARG_BYTES)?;
+    let mark_read = opt_bool_opt(args, "mark_read")?;
+    if mark_read.is_some() && action_name != "archive" {
+        return Err(FolioError::InvalidArgument(
+            "'mark_read' is only supported when action is 'archive'".into(),
+        ));
+    }
     let action = match action_name {
         "mark_read" => MailTriageAction::MarkRead,
         "mark_unread" => MailTriageAction::MarkUnread,
         "star" => MailTriageAction::Star,
         "unstar" => MailTriageAction::Unstar,
-        "archive" => MailTriageAction::Archive,
+        "archive" => MailTriageAction::Archive {
+            mark_read: mark_read.unwrap_or(true),
+        },
         "add_label" => {
             let lbl = label.ok_or_else(|| {
                 FolioError::InvalidArgument("missing required string 'label'".into())

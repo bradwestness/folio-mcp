@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-09
+
+### Changed
+- **Label-safe Gmail archiving & mark-read default (`triage_message`):**
+  - `MailTriageAction::Archive { mark_read }` and MCP `triage_message` (`action: "archive"`) now mark archived messages as read (`\Seen`) by default (`mark_read: true`; pass `mark_read: false` to preserve unread state), always setting `\Seen` after destination discovery and before `UID MOVE` so UIDs stay valid and `LIST` errors leave zero side effects.
+  - Hardened Gmail archiving (`src/mail/write.rs`): resolves Gmail's All Mail folder via the RFC 6154 `\All` special-use attribute (supporting localized Gmail accounts and `[Google Mail]/All Mail`, skipping `\NoSelect` containers) when archiving from `INBOX`, and removes only `\Inbox` via `-X-GM-LABELS.SILENT (\Inbox)` when archiving from a non-`INBOX` mailbox (e.g. a custom label folder or All Mail) so custom labels are never stripped.
+  - Hardened IMAP write protocol handling (`src/mail/write.rs`): negotiates `UTF8=ACCEPT` with Modified UTF-7 encoding/decoding fallback across `SELECT`/`APPEND`/`UID MOVE`/`UID COPY`/`X-GM-LABELS`, verifies tagged `Response::Done` status and unexpected EOF across all write/LIST commands, sanitizes discovered mailbox display names, avoids self-`UID MOVE` when already in the target Archive folder on non-Gmail IMAP, and extracts RFC 5322 composition into `src/mail/compose.rs`.
+
 ## [0.5.0] - 2026-12-08
 
 ### Added

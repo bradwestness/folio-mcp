@@ -106,9 +106,14 @@ pub(crate) fn opt_str<'a>(args: &'a Value, key: &str, max_bytes: usize) -> Resul
 
 /// Extracts an optional boolean parameter (default `false`), rejecting non-boolean non-null values.
 pub(crate) fn opt_bool(args: &Value, key: &str) -> Result<bool> {
+    Ok(opt_bool_opt(args, key)?.unwrap_or(false))
+}
+
+/// Extracts an optional tri-state boolean parameter (`None` when absent or `null`), rejecting non-booleans.
+pub(crate) fn opt_bool_opt(args: &Value, key: &str) -> Result<Option<bool>> {
     match expect_object(args)?.get(key) {
-        None | Some(Value::Null) => Ok(false),
-        Some(Value::Bool(flag)) => Ok(*flag),
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(flag)) => Ok(Some(*flag)),
         Some(_) => Err(FolioError::InvalidArgument(format!(
             "'{key}' must be a boolean"
         ))),
