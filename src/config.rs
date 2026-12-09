@@ -117,6 +117,7 @@ impl SafetyConfig {
 }
 
 /// Controls which OS-native discovery backends and account IDs are exposed.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DiscoveryConfig {
@@ -127,6 +128,14 @@ pub struct DiscoveryConfig {
     /// instant offline Calendar & Contacts queries (default: `false`).
     #[serde(default)]
     pub evolution_data_server: bool,
+    /// Enable native macOS `EventKit` (Calendar & Reminders) and `Contacts.framework`
+    /// discovery on macOS (default: `true`).
+    #[serde(default = "default_true")]
+    pub macos_native: bool,
+    /// Enable optional read-only macOS Mail.app `Envelope Index` + `.emlx` reader
+    /// (default: `false`; requires Full Disk Access on macOS).
+    #[serde(default)]
+    pub macos_mail_app: bool,
     /// If non-empty, only expose accounts whose ID or email matches one of these entries.
     #[serde(default)]
     pub allow_accounts: Vec<String>,
@@ -140,6 +149,8 @@ impl Default for DiscoveryConfig {
         Self {
             gnome_online_accounts: true,
             evolution_data_server: false,
+            macos_native: true,
+            macos_mail_app: false,
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         }
@@ -341,6 +352,7 @@ mod tests {
             evolution_data_server: false,
             allow_accounts: vec!["personal@example.com".to_string(), "fastmail".to_string()],
             deny_accounts: vec!["blocked@example.com".to_string()],
+            ..DiscoveryConfig::default()
         };
 
         assert!(cfg.is_account_allowed("goa_1", Some("PERSONAL@EXAMPLE.COM")));
@@ -412,6 +424,7 @@ mod tests {
             evolution_data_server: false,
             allow_accounts: vec!["  personal@example.com  ".into(), "   ".into()],
             deny_accounts: vec!["  work@corp.com  ".into(), String::new()],
+            ..DiscoveryConfig::default()
         };
         assert!(cfg.is_account_allowed("goa_1", Some(" PERSONAL@EXAMPLE.COM ")));
         assert!(!cfg.is_account_allowed("goa_2", Some("work@corp.com")));
@@ -423,6 +436,7 @@ mod tests {
             evolution_data_server: false,
             allow_accounts: vec!["   ".into()],
             deny_accounts: Vec::new(),
+            ..DiscoveryConfig::default()
         };
         assert!(!empty_allow.is_account_allowed("goa_1", Some("user@example.com")));
     }

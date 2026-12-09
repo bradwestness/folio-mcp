@@ -1,5 +1,7 @@
 //! CLI entry point for `folio-mcp`.
 
+#![cfg_attr(not(target_os = "macos"), forbid(unsafe_code))]
+
 use std::io::{self, Read};
 use std::path::PathBuf;
 
@@ -27,6 +29,10 @@ struct Cli {
     /// Enable Linux Evolution Data Server (EDS) local cache adapter for offline Calendar & Contacts queries.
     #[arg(long, global = true)]
     eds: bool,
+
+    /// Enable optional read-only macOS Mail.app (`Envelope Index` + `.emlx`) backend.
+    #[arg(long, global = true)]
+    macos_mail_app: bool,
 
     #[command(subcommand)]
     command: Option<Command>,
@@ -125,6 +131,9 @@ async fn main() -> Result<()> {
     let mut cfg = load_config(cli.config.as_deref()).context("failed to load folio-mcp config")?;
     if cli.eds {
         cfg.discovery.evolution_data_server = true;
+    }
+    if cli.macos_mail_app {
+        cfg.discovery.macos_mail_app = true;
     }
 
     match cli

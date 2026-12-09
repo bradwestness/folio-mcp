@@ -5,7 +5,6 @@ use serde_json::{Value, json};
 use crate::accounts::AccountManager;
 use crate::config::{HARD_MAX_RESULTS, WritesConfig};
 use crate::error::{FolioError, Result};
-use crate::mail;
 use crate::mail::mime::MailSearchQuery;
 use crate::mcp::args::{
     MAX_ACCOUNT_ARG_BYTES, MAX_CALENDAR_ID_ARG_BYTES, MAX_DATE_ARG_BYTES, MAX_IDENTIFIER_ARG_BYTES,
@@ -14,7 +13,6 @@ use crate::mcp::args::{
 };
 use crate::mcp::write_tools::{dispatch_write_tool, is_write_tool, write_tool_definitions};
 use crate::sanitize::sanitize_single_line;
-use crate::tasks;
 
 const MAX_THREAD_RESULTS: usize = 50;
 
@@ -73,8 +71,7 @@ async fn dispatch_mail_tool(manager: &AccountManager, name: &str, args: &Value) 
         "list_mailboxes" => {
             reject_unknown_keys(args, &["account"])?;
             let account = req_str(args, "account", MAX_ACCOUNT_ARG_BYTES)?;
-            let ep = manager.resolve_imap(account).await?;
-            let mailboxes = mail::list_mailboxes(&ep).await?;
+            let mailboxes = manager.list_mailboxes(account).await?;
             Ok(json!({ "mailboxes": mailboxes }))
         }
         "search_messages" => {
@@ -101,8 +98,7 @@ async fn dispatch_mail_tool(manager: &AccountManager, name: &str, args: &Value) 
                 unread_only: opt_bool(args, "unread_only")?,
             };
             let limit = opt_limit(args, "limit", safety, HARD_MAX_RESULTS)?;
-            let ep = manager.resolve_imap(account).await?;
-            let messages = mail::search_messages(&ep, &query, limit).await?;
+            let messages = manager.search_messages(account, &query, limit).await?;
             Ok(json!({ "messages": messages }))
         }
         "read_message" => {
@@ -110,8 +106,9 @@ async fn dispatch_mail_tool(manager: &AccountManager, name: &str, args: &Value) 
             let account = req_str(args, "account", MAX_ACCOUNT_ARG_BYTES)?;
             let mailbox = opt_str(args, "mailbox", MAX_QUERY_ARG_BYTES)?.unwrap_or("INBOX");
             let uid = req_nonzero_u32(args, "uid")?;
-            let ep = manager.resolve_imap(account).await?;
-            let message = mail::read_message(&ep, mailbox, uid, max_body).await?;
+            let message = manager
+                .read_message(account, mailbox, uid, max_body)
+                .await?;
             Ok(json!({ "message": message }))
         }
         "read_thread" => {
@@ -121,8 +118,9 @@ async fn dispatch_mail_tool(manager: &AccountManager, name: &str, args: &Value) 
             let thread_id = req_thread_id(args, "thread_id")?;
             let limit = opt_limit(args, "limit", safety, MAX_THREAD_RESULTS)?;
             let body_budget = per_item_body_chars(max_body, limit);
-            let ep = manager.resolve_imap(account).await?;
-            let messages = mail::read_thread(&ep, mailbox, thread_id, limit, body_budget).await?;
+            let messages = manager
+                .read_thread(account, mailbox, thread_id, limit, body_budget)
+                .await?;
             Ok(json!({ "messages": messages }))
         }
         _ => unreachable!(),
@@ -198,8 +196,7 @@ async fn dispatch_tasks_tool(manager: &AccountManager, name: &str, args: &Value)
         "list_task_lists" => {
             reject_unknown_keys(args, &["account"])?;
             let account = req_str(args, "account", MAX_ACCOUNT_ARG_BYTES)?;
-            let (ep, is_google) = manager.resolve_tasks(account).await?;
-            let lists = tasks::list_task_lists(&ep, is_google).await?;
+            let lists = manager.list_task_lists(account).await?;
             Ok(json!({ "task_lists": lists }))
         }
         "list_tasks" => {
@@ -209,16 +206,9 @@ async fn dispatch_tasks_tool(manager: &AccountManager, name: &str, args: &Value)
             let include_completed = opt_bool(args, "include_completed")?;
             let limit = opt_limit(args, "limit", safety, HARD_MAX_RESULTS)?;
             let body_budget = per_item_body_chars(safety.effective_max_body_chars(), limit);
-            let (ep, is_google) = manager.resolve_tasks(account).await?;
-            let items = tasks::list_tasks(
-                &ep,
-                is_google,
-                list_id,
-                include_completed,
-                limit,
-                body_budget,
-            )
-            .await?;
+            let items = manager
+                .list_tasks(account, list_id, include_completed, limit, body_budget)
+                .await?;
             Ok(json!({ "tasks": items }))
         }
         _ => unreachable!(),

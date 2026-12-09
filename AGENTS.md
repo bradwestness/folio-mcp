@@ -13,7 +13,7 @@ Guidance for AI agents and contributors working in this repository.
    - Never mutate remote mail/calendar/contact/task state unless the caller explicitly enables the corresponding opt-in write scope. Default read-only IMAP connections MUST open mailboxes using `EXAMINE` and `BODY.PEEK[...]`, never `SELECT` + flag mutations or `EXPUNGE`.
    - Keep `stdout` strictly reserved for MCP JSON-RPC 2.0 frames; all diagnostic logging MUST go to `stderr`.
 2. **Strict Rust build hygiene:**
-   - Rust Edition 2024, `unsafe_code = "forbid"`.
+   - Rust Edition 2024, `unsafe_code = "deny"` workspace-wide with `#![cfg_attr(not(target_os = "macos"), forbid(unsafe_code))]` (allowing `unsafe` strictly inside macOS `objc2` Apple framework FFI adapters under `src/macos/{eventkit,eventkit_extract,contacts}.rs` with explicit `// SAFETY:` invariants).
    - Enforce `clippy::all`, `clippy::pedantic`, and `clippy::cognitive_complexity` (`-D warnings`, with thresholds in `clippy.toml`).
    - Use typed `thiserror` errors (`FolioError`) in library code and `anyhow` only in `main.rs`. Avoid `unwrap()` / `expect()` in production paths.
    - Keep every source file under 500 lines (`./scripts/check-file-sizes.sh`) by decomposing cleanly by responsibility.

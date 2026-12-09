@@ -18,61 +18,34 @@ impl AccountManager {
     /// Runs backend readiness checks without printing or fetching any secrets.
     pub async fn doctor(&self) -> DoctorReport {
         let mut checks = Vec::new();
+        let disc = &self.config().discovery;
 
         #[cfg(target_os = "linux")]
-        if self.config().discovery.gnome_online_accounts {
-            match crate::accounts::goa::discover_accounts().await {
-                Ok(list) => checks.push((
-                    "GNOME Online Accounts (D-Bus)".into(),
-                    format!("OK ({} account(s) found)", list.len()),
-                )),
-                Err(err) => checks.push((
-                    "GNOME Online Accounts (D-Bus)".into(),
-                    format!("Unavailable ({err})"),
-                )),
-            }
-        } else {
-            checks.push((
-                "GNOME Online Accounts (D-Bus)".into(),
-                "Disabled in config".into(),
-            ));
-        }
+        collect_linux_checks(disc, &mut checks).await;
 
-        #[cfg(target_os = "linux")]
-        if self.config().discovery.evolution_data_server {
-            match crate::eds::discover_catalog().await {
-                Ok(catalog) => checks.push((
-                    "Evolution Data Server (D-Bus)".into(),
-                    format!(
-                        "OK ({} calendar(s), {} address book(s) cached)",
-                        catalog.calendars.len(),
-                        catalog.addressbooks.len()
-                    ),
-                )),
-                Err(err) => checks.push((
-                    "Evolution Data Server (D-Bus)".into(),
-                    format!("Unavailable ({err})"),
-                )),
-            }
-        } else {
-            checks.push((
-                "Evolution Data Server (D-Bus)".into(),
-                "Disabled (enable via --eds or [discovery] evolution_data_server = true)".into(),
-            ));
-        }
+        #[cfg(target_os = "macos")]
+        collect_macos_checks(disc, &mut checks);
+
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        checks.push((
+            "OS Account Auto-Discovery".into(),
+            "Manual config + OS keyring active (native Windows adapter planned)".into(),
+        ));
 
         #[cfg(not(target_os = "linux"))]
-        {
+        if disc.evolution_data_server {
             checks.push((
-                "OS Account Auto-Discovery".into(),
-                "Manual config + OS keyring active (native macOS/Windows adapters planned)".into(),
+                "Evolution Data Server (D-Bus)".into(),
+                "Linux only (ignored on this OS)".into(),
             ));
-            if self.config().discovery.evolution_data_server {
-                checks.push((
-                    "Evolution Data Server (D-Bus)".into(),
-                    "Linux only (ignored on this OS)".into(),
-                ));
-            }
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        if disc.macos_mail_app {
+            checks.push((
+                "macOS Mail.app (Envelope Index)".into(),
+                "macOS only (ignored on this OS)".into(),
+            ));
         }
 
         checks.push((
@@ -86,5 +59,93 @@ impl AccountManager {
             checks,
             accounts,
         }
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn collect_linux_checks(
+    disc: &crate::config::DiscoveryConfig,
+    checks: &mut Vec<(String, String)>,
+) {
+    if disc.gnome_online_accounts {
+        match crate::accounts::goa::discover_accounts().await {
+            Ok(list) => checks.push((
+                "GNOME Online Accounts (D-Bus)".into(),
+                format!("OK ({} account(s) found)", list.len()),
+            )),
+            Err(err) => checks.push((
+                "GNOME Online Accounts (D-Bus)".into(),
+                format!("Unavailable ({err})"),
+            )),
+        }
+    } else {
+        checks.push((
+            "GNOME Online Accounts (D-Bus)".into(),
+            "Disabled in config".into(),
+        ));
+    }
+
+    if disc.evolution_data_server {
+        match crate::eds::discover_catalog().await {
+            Ok(catalog) => checks.push((
+                "Evolution Data Server (D-Bus)".into(),
+                format!(
+                    "OK ({} calendar(s), {} address book(s) cached)",
+                    catalog.calendars.len(),
+                    catalog.addressbooks.len()
+                ),
+            )),
+            Err(err) => checks.push((
+                "Evolution Data Server (D-Bus)".into(),
+                format!("Unavailable ({err})"),
+            )),
+        }
+    } else {
+        checks.push((
+            "Evolution Data Server (D-Bus)".into(),
+            "Disabled (enable via --eds or [discovery] evolution_data_server = true)".into(),
+        ));
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn collect_macos_checks(disc: &crate::config::DiscoveryConfig, checks: &mut Vec<(String, String)>) {
+    if disc.macos_native {
+        let status = crate::macos::probe_native_status();
+        checks.push((
+            "macOS Calendar (EventKit)".into(),
+            status.calendar.doctor_label().into(),
+        ));
+        checks.push((
+            "macOS Reminders (EventKit)".into(),
+            status.reminders.doctor_label().into(),
+        ));
+        checks.push((
+            "macOS Contacts (Contacts.framework)".into(),
+            status.contacts.doctor_label().into(),
+        ));
+    } else {
+        checks.push((
+            "macOS Native (EventKit + Contacts)".into(),
+            "Disabled in config".into(),
+        ));
+    }
+
+    if disc.macos_mail_app {
+        match crate::macos::mail_app::MailAppStore::discover_default() {
+            Ok(store) => checks.push((
+                "macOS Mail.app (Envelope Index)".into(),
+                format!("OK ({})", store.index_path().display()),
+            )),
+            Err(err) => checks.push((
+                "macOS Mail.app (Envelope Index)".into(),
+                format!("Unavailable ({err})"),
+            )),
+        }
+    } else {
+        checks.push((
+            "macOS Mail.app (Envelope Index)".into(),
+            "Disabled (enable via --macos-mail-app or [discovery] macos_mail_app = true)".into(),
+        ));
     }
 }
