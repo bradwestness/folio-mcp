@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
+### Added
+- **Linux Evolution Data Server (EDS) Local Cache Adapter (`--eds` / `[discovery] evolution_data_server = true`):**
+  - Pure-Rust `zbus` D-Bus adapter (`src/eds/{mod,catalog,ini,sexp,dbus,dbus_conn}.rs`) querying `evolution-source-registry` (`Sources5`), `evolution-calendar-factory` (`Calendar8`), and `evolution-addressbook-factory` (`AddressBook10`) with dynamic versioned bus-name resolution and zero C `libedataserver`/`glib` build dependencies.
+  - Strictly read-only, token-blind, and offline-capable Calendar (`list_calendars`, `list_events`) and Contacts (`search_contacts`, `get_contact`) queries: accelerates GNOME Online Accounts with instant local cache lookups (falling back seamlessly to direct CalDAV/CardDAV when EDS is unavailable or an explicit `http(s)://` CalDAV URL is passed) and exposes local/standalone EDS sources under `eds_local` (`AccountSource::EvolutionDataServer`) subject to `allow_accounts`/`deny_accounts`.
+  - Full RFC 5545 recurring event parity in EDS via ±24h boundary-padded `occur-in-time-range?` queries plus batched `uid?` hydration for detached `RECURRENCE-ID` overrides (moved, cancelled, and `RANGE=THISANDFUTURE` instances) fed through the shared recurrence expander.
+  - Strict fail-closed hardening: S-expression string escaping, D-Bus backend target validation, pre-deserialization wire message and cumulative 16 MiB payload budgets, sticky fail-closed `GKeyFile` INI & ancestor-chain resolution, GOA `CalendarDisabled`/`ContactsDisabled` enforcement, exclusion of cross-account `BackendName=contacts` (Birthdays) calendars from `eds_local`, and `folio-mcp doctor --eds` readiness reporting.
+  - Hardened MCP write tool argument validation (`src/mcp/{write_tools,write_schemas}.rs`): enforces `reject_unknown_keys`, typed/bounded `args` helpers, non-zero IMAP UIDs, and case-insensitive rejection of read-only `eds:` calendar IDs before resolving credentials.
+
 ## [0.3.0] - 2026-12-08
 
 ### Added

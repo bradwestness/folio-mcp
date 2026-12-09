@@ -123,6 +123,10 @@ pub struct DiscoveryConfig {
     /// Enable GNOME Online Accounts D-Bus discovery on Linux (default: `true`).
     #[serde(default = "default_true")]
     pub gnome_online_accounts: bool,
+    /// Enable optional Linux Evolution Data Server (EDS) local cache adapter for
+    /// instant offline Calendar & Contacts queries (default: `false`).
+    #[serde(default)]
+    pub evolution_data_server: bool,
     /// If non-empty, only expose accounts whose ID or email matches one of these entries.
     #[serde(default)]
     pub allow_accounts: Vec<String>,
@@ -135,6 +139,7 @@ impl Default for DiscoveryConfig {
     fn default() -> Self {
         Self {
             gnome_online_accounts: true,
+            evolution_data_server: false,
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         }
@@ -333,6 +338,7 @@ mod tests {
     fn allow_and_deny_filters_match_id_or_email_case_insensitively() {
         let cfg = DiscoveryConfig {
             gnome_online_accounts: true,
+            evolution_data_server: false,
             allow_accounts: vec!["personal@example.com".to_string(), "fastmail".to_string()],
             deny_accounts: vec!["blocked@example.com".to_string()],
         };
@@ -403,6 +409,7 @@ mod tests {
     fn allow_and_deny_filters_trim_whitespace_and_skip_empty_entries() {
         let cfg = DiscoveryConfig {
             gnome_online_accounts: true,
+            evolution_data_server: false,
             allow_accounts: vec!["  personal@example.com  ".into(), "   ".into()],
             deny_accounts: vec!["  work@corp.com  ".into(), String::new()],
         };
@@ -413,6 +420,7 @@ mod tests {
         // Whitespace-only allow_accounts list fails closed rather than opening all accounts.
         let empty_allow = DiscoveryConfig {
             gnome_online_accounts: true,
+            evolution_data_server: false,
             allow_accounts: vec!["   ".into()],
             deny_accounts: Vec::new(),
         };

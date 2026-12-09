@@ -80,6 +80,7 @@ fn base_config(writes: WritesConfig) -> AppConfig {
         writes,
         discovery: DiscoveryConfig {
             gnome_online_accounts: false,
+            evolution_data_server: false,
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },
@@ -1364,6 +1365,79 @@ async fn imap_capability_failure_aborts_cleanly_without_reusing_session() {
                 || c.starts_with("UID STORE ")
                 || c == "LOGOUT"),
             "must not issue follow-up commands after CAPABILITY failure ({mode:?}): {log:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn mcp_write_tools_reject_unknown_keys_wrong_types_zero_uid_and_eds_case_variants() {
+    fn reply_text(reply: &Value, idx: usize) -> &str {
+        assert_eq!(
+            reply["result"]["isError"], true,
+            "expected error for reply {idx}: {reply}"
+        );
+        reply["result"]["content"][0]["text"].as_str().unwrap_or("")
+    }
+
+    let all_writes = WritesConfig {
+        drafts: true,
+        triage: true,
+        calendar: true,
+        contacts: true,
+        tasks: true,
+        send: true,
+    };
+
+    let reqs = [
+        // Unknown keys across all 8 write tools.
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delete_event","arguments":{"account":"work","calendar":"eds:sec","uid":"evt-1"}}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"triage_message","arguments":{"account":"work","folder":"Newsletters","uid":42,"action":"archive"}}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"complete_task","arguments":{"account":"work","task_list":"list-1","task_id":"t-1"}}}),
+        json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"send_email","arguments":{"account":"work","to":["a@example.com"],"subject":"Hi","body":"Hello","bcc":["legal@example.com"]}}}),
+        json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"send_email","arguments":{"account":"work","to":["a@example.com"],"subject":"Hi","body":"Hello","dry_run":true}}}),
+        json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"create_draft","arguments":{"account":"work","to":["a@example.com"],"subject":"Hi","body":"Hello","extra":1}}}),
+        json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"create_event","arguments":{"account":"work","summary":"Sync","start":"2026-12-09T10:00:00Z","extra":true}}}),
+        json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"create_contact","arguments":{"account":"work","full_name":"Ada","extra":"x"}}}),
+        json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"create_task","arguments":{"account":"work","title":"Ship","extra":"x"}}}),
+        // Wrong-typed optional target selectors must NOT silently coerce to None / defaults.
+        json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"delete_event","arguments":{"account":"work","calendar_id":["eds:secondary"],"uid":"evt-1"}}}),
+        json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"create_event","arguments":{"account":"work","calendar_id":123,"summary":"Sync","start":"2026-12-09T10:00:00Z"}}}),
+        json!({"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"triage_message","arguments":{"account":"work","mailbox":123,"uid":42,"action":"archive"}}}),
+        json!({"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"triage_message","arguments":{"account":"work","uid":42,"action":"archive","label":99}}}),
+        json!({"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"complete_task","arguments":{"account":"work","list_id":123,"task_id":"t-1"}}}),
+        json!({"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"create_draft","arguments":{"account":"work","to":["a@example.com"],"subject":"Hi","body":"Hello","drafts_mailbox":true}}}),
+        // IMAP uid 0 must be rejected before touching IMAP.
+        json!({"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"triage_message","arguments":{"account":"work","uid":0,"action":"archive"}}}),
+        // Case-insensitive EDS prefix rejection on calendar writes before resolving CalDAV.
+        json!({"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"delete_event","arguments":{"account":"work","calendar_id":"EDS:secondary","uid":"evt-1"}}}),
+        json!({"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"create_event","arguments":{"account":"work","calendar_id":"Eds:secondary","summary":"Sync","start":"2026-12-09T10:00:00Z"}}}),
+    ];
+
+    let replies = run_mcp_requests(all_writes, &reqs).await;
+    assert_eq!(replies.len(), reqs.len());
+
+    for (idx, reply) in replies.iter().enumerate().take(9) {
+        assert!(
+            reply_text(reply, idx).contains("unknown parameter"),
+            "expected unknown parameter error for reply {idx}: {reply}"
+        );
+    }
+    for (idx, reply) in replies.iter().enumerate().take(15).skip(9) {
+        assert!(
+            reply_text(reply, idx).contains("must be a string"),
+            "expected type error for reply {idx}: {reply}"
+        );
+    }
+    assert!(
+        reply_text(&replies[15], 15).contains("at least 1"),
+        "expected uid >= 1 error: {}",
+        replies[15]
+    );
+    for idx in [16, 17] {
+        assert!(
+            reply_text(&replies[idx], idx).contains("read-only local cache"),
+            "expected EDS read-only error for reply {idx}: {}",
+            replies[idx]
         );
     }
 }

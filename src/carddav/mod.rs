@@ -1,7 +1,7 @@
 //! CardDAV client (`PROPFIND` addressbook discovery + `addressbook-query` `REPORT`).
 
 mod budget;
-mod query;
+pub(crate) mod query;
 pub mod vcard;
 pub mod write;
 

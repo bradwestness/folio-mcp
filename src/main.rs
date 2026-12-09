@@ -24,6 +24,10 @@ struct Cli {
     #[arg(long, global = true)]
     config: Option<PathBuf>,
 
+    /// Enable Linux Evolution Data Server (EDS) local cache adapter for offline Calendar & Contacts queries.
+    #[arg(long, global = true)]
+    eds: bool,
+
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -119,6 +123,9 @@ async fn main() -> Result<()> {
 
     let cli = Cli::parse();
     let mut cfg = load_config(cli.config.as_deref()).context("failed to load folio-mcp config")?;
+    if cli.eds {
+        cfg.discovery.evolution_data_server = true;
+    }
 
     match cli
         .command

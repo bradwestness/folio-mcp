@@ -36,6 +36,7 @@ async fn mcp_stdio_handshake_tools_list_and_accounts() {
         writes: WritesConfig::default(),
         discovery: DiscoveryConfig {
             gnome_online_accounts: false,
+            evolution_data_server: false,
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },
@@ -814,6 +815,7 @@ fn empty_manager() -> AccountManager {
         writes: WritesConfig::default(),
         discovery: DiscoveryConfig {
             gnome_online_accounts: false,
+            evolution_data_server: false,
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },
@@ -1038,6 +1040,7 @@ fn manager_with_padded_account(name_len: usize) -> AccountManager {
         writes: WritesConfig::default(),
         discovery: DiscoveryConfig {
             gnome_online_accounts: false,
+            evolution_data_server: false,
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },

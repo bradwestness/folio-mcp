@@ -17,11 +17,13 @@ use std::collections::HashSet;
 use chrono::{DateTime, Utc};
 
 use crate::caldav::datetime::TimeWindow;
+pub(crate) use crate::caldav::datetime::TimeWindow as CalTimeWindow;
 use crate::caldav::ics::{expand_vevents_with_budget, parse_vtodos_bounded};
 pub use crate::caldav::query::parse_query_datetime;
-use crate::caldav::query::resolve_event_query_window;
+pub(crate) use crate::caldav::query::resolve_event_query_window;
 use crate::caldav::recurrence::compact_expanded;
-use crate::caldav::rrule::MAX_EXPANSION_WORK_TOTAL;
+pub(crate) use crate::caldav::recurrence::{RawVevent, expand_raw_vevents};
+pub(crate) use crate::caldav::rrule::MAX_EXPANSION_WORK_TOTAL;
 use crate::error::{FolioError, Result};
 use crate::model::{CalendarEvent, CalendarSummary, HttpEndpoint, TaskItem};
 use crate::sanitize::{sanitize_single_line, sanitize_text};

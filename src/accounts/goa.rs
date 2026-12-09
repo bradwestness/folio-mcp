@@ -57,6 +57,7 @@ pub struct GoaSmtpConfig {
 }
 
 /// Internal metadata for a discovered GNOME Online Account (no secrets stored).
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone)]
 pub struct GoaAccountRecord {
     /// Public summary.
@@ -78,6 +79,10 @@ pub struct GoaAccountRecord {
     pub caldav_url: Option<String>,
     /// CardDAV URI if Contacts is enabled.
     pub carddav_url: Option<String>,
+    /// Whether Calendar is explicitly disabled on the GOA account (`CalendarDisabled = true`).
+    pub calendar_disabled: bool,
+    /// Whether Contacts is explicitly disabled on the GOA account (`ContactsDisabled = true`).
+    pub contacts_disabled: bool,
     /// Whether this is a Google account with Tasks (`TodoDisabled == false`).
     pub google_tasks_enabled: bool,
 }
@@ -354,6 +359,8 @@ mod tests {
             smtp: None,
             caldav_url: caldav_url.map(ToString::to_string),
             carddav_url: carddav_url.map(ToString::to_string),
+            calendar_disabled: caldav_url.is_none(),
+            contacts_disabled: carddav_url.is_none(),
             google_tasks_enabled: false,
         }
     }

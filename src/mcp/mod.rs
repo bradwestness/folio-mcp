@@ -3,6 +3,7 @@
 mod args;
 mod response;
 pub mod tools;
+mod write_schemas;
 pub mod write_tools;
 
 use serde_json::{Map, Value, json};

@@ -92,7 +92,7 @@ pub(crate) fn parse_vevents_bounded(
         .collect()
 }
 
-fn parse_raw_vevents_bounded(
+pub(crate) fn parse_raw_vevents_bounded(
     ics: &str,
     calendar_id: &str,
     max_body_chars: usize,
