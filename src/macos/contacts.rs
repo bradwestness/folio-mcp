@@ -156,16 +156,13 @@ fn enumerate_with_keys(
         let block = StackBlock::new(|contact_ptr: NonNull<CNContact>, stop_ptr: NonNull<Bool>| {
             let mut list = collected.borrow_mut();
             if list.len() >= MAX_MACOS_CONTACTS {
-                // SAFETY: `stop_ptr` is a valid out-pointer provided by `Contacts.framework`.
-                unsafe { *stop_ptr.as_ptr() = Bool::YES };
+                *stop_ptr.as_ptr() = Bool::YES;
                 return;
             }
-            // SAFETY: `contact_ptr` is valid for the duration of the enumeration callback.
-            let raw = unsafe { extract_raw_contact(contact_ptr.as_ref()) };
+            let raw = extract_raw_contact(contact_ptr.as_ref());
             list.push(raw);
             if list.len() >= MAX_MACOS_CONTACTS {
-                // SAFETY: `stop_ptr` is a valid out-pointer provided by `Contacts.framework`.
-                unsafe { *stop_ptr.as_ptr() = Bool::YES };
+                *stop_ptr.as_ptr() = Bool::YES;
             }
         });
 
@@ -202,16 +199,16 @@ unsafe fn extract_raw_contact(contact: &CNContact) -> RawMacContact {
         let emails = contact
             .emailAddresses()
             .iter()
-            .map(|lv| unsafe { lv.value() }.to_string())
+            .map(|lv| lv.value().to_string())
             .collect();
         let phones = contact
             .phoneNumbers()
             .iter()
-            .map(|lv| unsafe { lv.value().stringValue() }.to_string())
+            .map(|lv| lv.value().stringValue().to_string())
             .collect();
         let note = contact
             .isKeyAvailable(CNContactNoteKey)
-            .then(|| unsafe { contact.note() }.to_string());
+            .then(|| contact.note().to_string());
 
         RawMacContact {
             identifier: contact.identifier().to_string(),

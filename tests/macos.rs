@@ -14,6 +14,7 @@ use folio_mcp::accounts::AccountManager;
 use folio_mcp::config::{
     AppConfig, DiscoveryConfig, HARD_MAX_RESULTS, ManualAccountConfig, SafetyConfig, WritesConfig,
 };
+#[cfg(unix)]
 use folio_mcp::macos::emlx::{locate_emlx_file, read_emlx_mime};
 use folio_mcp::macos::mail_app::MailAppStore;
 use folio_mcp::macos::normalize::{

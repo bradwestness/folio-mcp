@@ -20,7 +20,7 @@ pub(crate) fn extract_raw_calendar(cal: &EKCalendar) -> RawMacCalendar {
     unsafe {
         let identifier = cal.calendarIdentifier().to_string();
         let title = cal.title().to_string();
-        let source_title = cal.source().map(|src| unsafe { src.title() }.to_string());
+        let source_title = cal.source().map(|src| src.title().to_string());
         let calendar_type = match cal.r#type() {
             EKCalendarType::Local => Some("local".to_string()),
             EKCalendarType::CalDAV => Some("caldav".to_string()),
@@ -43,14 +43,14 @@ pub(crate) fn extract_raw_event(ev: &EKEvent) -> RawMacEvent {
     unsafe {
         let uid = ev
             .calendarItemExternalIdentifier()
-            .or_else(|| unsafe { ev.eventIdentifier() })
+            .or_else(|| ev.eventIdentifier())
             .map_or_else(
-                || unsafe { ev.calendarItemIdentifier() }.to_string(),
+                || ev.calendarItemIdentifier().to_string(),
                 |s| s.to_string(),
             );
-        let calendar_id = ev.calendar().map_or_else(String::new, |c| {
-            unsafe { c.calendarIdentifier() }.to_string()
-        });
+        let calendar_id = ev
+            .calendar()
+            .map_or_else(String::new, |c| c.calendarIdentifier().to_string());
         let summary = ev.title().to_string();
         let start_epoch_secs = nsdate_to_epoch_secs(&ev.startDate());
         let end_epoch_secs = nsdate_to_epoch_secs(&ev.endDate());
@@ -58,14 +58,11 @@ pub(crate) fn extract_raw_event(ev: &EKEvent) -> RawMacEvent {
         let location = ev.location().map(|s| s.to_string());
         let notes = ev.notes().map(|s| s.to_string());
         let organizer = ev.organizer().and_then(|p| format_participant(&p));
-        let attendees = ev
-            .attendees()
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|p| format_participant(&p))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+        let attendees = ev.attendees().map_or_default(|arr| {
+            arr.iter()
+                .filter_map(|p| format_participant(&p))
+                .collect::<Vec<_>>()
+        });
         let status = match ev.status() {
             EKEventStatus::Confirmed => Some("CONFIRMED".to_string()),
             EKEventStatus::Tentative => Some("TENTATIVE".to_string()),
@@ -97,9 +94,9 @@ pub(crate) fn extract_raw_reminder(rem: &EKReminder) -> RawMacReminder {
     // SAFETY: All getters on `EKReminder` / `EKCalendarItem` are read-only Objective-C accessors.
     unsafe {
         let identifier = rem.calendarItemIdentifier().to_string();
-        let list_id = rem.calendar().map_or_else(String::new, |c| {
-            unsafe { c.calendarIdentifier() }.to_string()
-        });
+        let list_id = rem
+            .calendar()
+            .map_or_else(String::new, |c| c.calendarIdentifier().to_string());
         let title = rem.title().to_string();
         let notes = rem.notes().map(|s| s.to_string());
         let completed = rem.isCompleted();
@@ -145,23 +142,23 @@ fn format_participant(participant: &EKParticipant) -> Option<String> {
 }
 
 fn extract_date_components(comps: &NSDateComponents) -> Option<String> {
-    let to_i32 = |v: isize| {
+    let signed_comp = |v: isize| {
         (v != NSDateComponentUndefined)
             .then(|| i32::try_from(v).ok())
             .flatten()
     };
-    let to_u32 = |v: isize| {
+    let unsigned_comp = |v: isize| {
         (v != NSDateComponentUndefined)
             .then(|| u32::try_from(v).ok())
             .flatten()
     };
     format_date_components(
-        to_i32(comps.year()),
-        to_u32(comps.month()),
-        to_u32(comps.day()),
-        to_u32(comps.hour()),
-        to_u32(comps.minute()),
-        to_u32(comps.second()),
+        signed_comp(comps.year()),
+        unsigned_comp(comps.month()),
+        unsigned_comp(comps.day()),
+        unsigned_comp(comps.hour()),
+        unsigned_comp(comps.minute()),
+        unsigned_comp(comps.second()),
     )
 }
 
