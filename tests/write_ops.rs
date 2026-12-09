@@ -54,7 +54,7 @@ fn test_tls_pair() -> (TlsAcceptor, RootCertStore) {
     let cert = rcgen::generate_simple_self_signed(vec!["localhost".to_string()])
         .expect("generate self-signed cert");
     let cert_der = CertificateDer::from(cert.cert.der().to_vec());
-    let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der()));
+    let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der()));
     let mut roots = RootCertStore::empty();
     roots.add(cert_der.clone()).expect("add test root cert");
     let server_cfg = ServerConfig::builder()

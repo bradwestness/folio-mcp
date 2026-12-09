@@ -8,8 +8,7 @@
 use std::collections::HashMap;
 
 use tokio::time::Instant;
-use zbus::Connection;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+use zbus::{Connection, OwnedObjectPath, OwnedVariant};
 
 use crate::eds::catalog::{EdsCatalog, parse_eds_catalog};
 use crate::eds::dbus_conn::{
@@ -40,7 +39,7 @@ const ADDRESSBOOK_FACTORY_PATH: &str = "/org/gnome/evolution/dataserver/AddressB
 const ADDRESSBOOK_FACTORY_IFACE: &str = "org.gnome.evolution.dataserver.AddressBookFactory";
 const ADDRESSBOOK_IFACE: &str = "org.gnome.evolution.dataserver.AddressBook";
 
-type ManagedObjects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
+type ManagedObjects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedVariant>>>;
 
 /// Discovers all enabled Calendar and Address Book sources registered in EDS `SourceManager`.
 pub async fn discover_catalog() -> Result<EdsCatalog> {
@@ -430,8 +429,8 @@ fn extract_source_pairs(objects: &ManagedObjects) -> Vec<(String, String)> {
 mod tests {
     use super::*;
 
-    fn str_val(s: &str) -> OwnedValue {
-        OwnedValue::try_from(zbus::zvariant::Value::from(s)).expect("owned str")
+    fn str_val(s: &str) -> OwnedVariant {
+        OwnedVariant::try_from(zbus::Variant::from(s)).expect("owned str")
     }
 
     #[test]
