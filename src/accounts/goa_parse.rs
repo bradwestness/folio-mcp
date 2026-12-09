@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use zbus::zvariant::OwnedValue;
+use zbus::OwnedVariant;
 
 use crate::accounts::goa::{GoaAccountRecord, GoaAuthKind, GoaSmtpConfig};
 use crate::model::{AccountCapabilities, AccountSource, AccountSummary};
@@ -30,7 +30,7 @@ pub(crate) fn dav_username(account: &GoaAccountRecord) -> String {
 
 pub(crate) fn parse_goa_object(
     object_path: &str,
-    interfaces: &HashMap<String, HashMap<String, OwnedValue>>,
+    interfaces: &HashMap<String, HashMap<String, OwnedVariant>>,
 ) -> Option<GoaAccountRecord> {
     let account_props = interfaces.get(ACCOUNT_IFACE)?;
     let id = prop_str(account_props, "Id")?;
@@ -118,7 +118,7 @@ pub(crate) fn parse_goa_object(
 }
 
 fn parse_mail_props(
-    mail_props: Option<&HashMap<String, OwnedValue>>,
+    mail_props: Option<&HashMap<String, OwnedVariant>>,
     mail_disabled: bool,
 ) -> (Option<String>, u16, bool, Option<String>, Option<String>) {
     let Some(props) = mail_props else {
@@ -140,7 +140,7 @@ fn parse_mail_props(
 }
 
 fn parse_smtp_props(
-    mail_props: Option<&HashMap<String, OwnedValue>>,
+    mail_props: Option<&HashMap<String, OwnedVariant>>,
     mail_disabled: bool,
 ) -> Option<GoaSmtpConfig> {
     let props = mail_props?;
@@ -178,12 +178,12 @@ pub fn split_host_port(raw: &str, default_port: u16) -> (Option<String>, u16) {
     (Some(trimmed.to_string()), default_port)
 }
 
-fn prop_str(props: &HashMap<String, OwnedValue>, key: &str) -> Option<String> {
+fn prop_str(props: &HashMap<String, OwnedVariant>, key: &str) -> Option<String> {
     let val = props.get(key)?;
     <&str>::try_from(val).ok().map(ToString::to_string)
 }
 
-fn prop_bool(props: &HashMap<String, OwnedValue>, key: &str) -> Option<bool> {
+fn prop_bool(props: &HashMap<String, OwnedVariant>, key: &str) -> Option<bool> {
     let val = props.get(key)?;
     bool::try_from(val).ok()
 }
@@ -205,8 +205,8 @@ mod tests {
         assert_eq!(split_host_port("   ", 993), (None, 993));
     }
 
-    fn str_val(s: &str) -> OwnedValue {
-        OwnedValue::try_from(zbus::zvariant::Value::from(s)).expect("owned str")
+    fn str_val(s: &str) -> OwnedVariant {
+        OwnedVariant::try_from(zbus::Variant::from(s)).expect("owned str")
     }
 
     #[test]
@@ -219,8 +219,8 @@ mod tests {
             "PresentationIdentity".into(),
             str_val("alice@cloud.example.com"),
         );
-        acct.insert("CalendarDisabled".into(), OwnedValue::from(false));
-        acct.insert("ContactsDisabled".into(), OwnedValue::from(false));
+        acct.insert("CalendarDisabled".into(), OwnedVariant::from(false));
+        acct.insert("ContactsDisabled".into(), OwnedVariant::from(false));
         let dav = HashMap::from([(
             "Uri".into(),
             str_val("https://cloud.example.com/remote.php/dav/"),

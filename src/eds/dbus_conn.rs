@@ -25,9 +25,7 @@ const EDS_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub(crate) async fn connect_session(deadline: Instant) -> Result<Connection> {
     let timeout = remaining_timeout(deadline, "session connect")?;
-    let builder = zbus::connection::Builder::session()
-        .map_err(|err| FolioError::Backend(format!("failed to configure session D-Bus: {err}")))?
-        .method_timeout(timeout);
+    let builder = zbus::connection::Builder::session().method_timeout(timeout);
     with_eds_timeout(timeout, "session connect", builder.build(), |err| {
         FolioError::Backend(format!(
             "failed to connect to session D-Bus for EDS: {}",
@@ -192,7 +190,6 @@ mod tests {
     #[test]
     fn message_budget_rejects_oversized_wire_reply_before_deserialization() {
         let small = zbus::Message::method_call("/org/example/Test", "Ping")
-            .expect("builder")
             .build(&("hello",))
             .expect("small message");
         let small_total = enforce_message_budget(&small, 0).expect("small message fits");

@@ -7,8 +7,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::time::Duration;
 
-use zbus::Connection;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+use zbus::{Connection, OwnedObjectPath, OwnedVariant};
 
 pub use crate::accounts::goa_parse::split_host_port;
 use crate::accounts::goa_parse::{dav_username, parse_goa_object};
@@ -30,7 +29,7 @@ const GOA_DBUS_TIMEOUT: Duration = Duration::from_secs(15);
 /// Google Tasks REST v1 base URL (used when GOA Google account has `TodoDisabled = false`).
 pub const GOOGLE_TASKS_BASE_URL: &str = "https://tasks.googleapis.com/tasks/v1";
 
-type ManagedObjects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
+type ManagedObjects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedVariant>>>;
 
 /// Authentication interface advertised by a GNOME Online Account.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,9 +107,7 @@ where
 }
 
 async fn connect_session() -> Result<Connection> {
-    let builder = zbus::connection::Builder::session()
-        .map_err(|err| FolioError::Backend(format!("failed to configure session D-Bus: {err}")))?
-        .method_timeout(GOA_DBUS_TIMEOUT);
+    let builder = zbus::connection::Builder::session().method_timeout(GOA_DBUS_TIMEOUT);
     with_goa_timeout(
         GOA_DBUS_TIMEOUT,
         "session connect",
