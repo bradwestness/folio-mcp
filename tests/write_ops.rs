@@ -291,10 +291,28 @@ async fn tls_imap_create_draft_and_triage_work() {
             .expect("mark_read");
     assert_eq!(marked, "marked as read");
 
-    let archived = triage_message_with_roots(&ep, "INBOX", 77, &MailTriageAction::Archive, roots)
-        .await
-        .expect("archive");
+    let archived = triage_message_with_roots(
+        &ep,
+        "INBOX",
+        77,
+        &MailTriageAction::Archive { mark_read: true },
+        roots.clone(),
+    )
+    .await
+    .expect("archive");
+    assert!(archived.contains("marked as read"));
     assert!(archived.contains("Archive"));
+
+    let already_archived = triage_message_with_roots(
+        &ep,
+        "Archive",
+        91,
+        &MailTriageAction::Archive { mark_read: true },
+        roots,
+    )
+    .await
+    .expect("already in archive");
+    assert!(already_archived.contains("already in 'Archive'"));
 
     let log = commands.lock().expect("lock");
     assert!(
@@ -306,6 +324,14 @@ async fn tls_imap_create_draft_and_triage_work() {
             .any(|c| c.starts_with("UID STORE 77 +FLAGS.SILENT (\\SEEN)"))
     );
     assert!(log.iter().any(|c| c.starts_with("UID MOVE 77")));
+    assert!(
+        log.iter()
+            .any(|c| c.starts_with("UID STORE 91 +FLAGS.SILENT (\\SEEN)"))
+    );
+    assert!(
+        !log.iter().any(|c| c.starts_with("UID MOVE 91")),
+        "must not self-move a message already in Archive: {log:?}"
+    );
 }
 
 #[tokio::test]
@@ -1196,16 +1222,25 @@ async fn imap_special_mailbox_discovery_aborts_on_list_overflow_without_desync_w
         .expect_err("LIST overflow must abort create_draft");
     assert!(draft_err.to_string().contains("maximum mailbox count"));
 
-    let archive_err =
-        triage_message_with_roots(&ep, "INBOX", 77, &MailTriageAction::Archive, roots)
-            .await
-            .expect_err("LIST overflow must abort archive");
+    let archive_err = triage_message_with_roots(
+        &ep,
+        "INBOX",
+        77,
+        &MailTriageAction::Archive { mark_read: true },
+        roots,
+    )
+    .await
+    .expect_err("LIST overflow must abort archive");
     assert!(archive_err.to_string().contains("maximum mailbox count"));
 
     let log = commands.lock().expect("lock");
     assert!(
         !log.iter().any(|c| c.starts_with("APPEND ")),
         "must not issue APPEND on desynchronized LIST stream"
+    );
+    assert!(
+        !log.iter().any(|c| c.starts_with("UID STORE ")),
+        "must not mutate flags before LIST completes cleanly"
     );
     assert!(
         !log.iter().any(|c| c.starts_with("UID MOVE ")),
@@ -1413,6 +1448,9 @@ async fn mcp_write_tools_reject_unknown_keys_wrong_types_zero_uid_and_eds_case_v
         // Case-insensitive EDS prefix rejection on calendar writes before resolving CalDAV.
         json!({"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"delete_event","arguments":{"account":"work","calendar_id":"EDS:secondary","uid":"evt-1"}}}),
         json!({"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"create_event","arguments":{"account":"work","calendar_id":"Eds:secondary","summary":"Sync","start":"2026-12-09T10:00:00Z"}}}),
+        // Archive mark_read type check and action scoping.
+        json!({"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"triage_message","arguments":{"account":"work","uid":42,"action":"archive","mark_read":"yes"}}}),
+        json!({"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"triage_message","arguments":{"account":"work","uid":42,"action":"star","mark_read":true}}}),
     ];
 
     let replies = run_mcp_requests(all_writes, &reqs).await;
@@ -1440,6 +1478,800 @@ async fn mcp_write_tools_reject_unknown_keys_wrong_types_zero_uid_and_eds_case_v
             reply_text(&replies[idx], idx).contains("read-only local cache"),
             "expected EDS read-only error for reply {idx}: {}",
             replies[idx]
+        );
+    }
+    assert!(
+        reply_text(&replies[18], 18).contains("must be a boolean"),
+        "expected boolean error for mark_read: {}",
+        replies[18]
+    );
+    assert!(
+        reply_text(&replies[19], 19).contains("only supported when action is 'archive'"),
+        "expected archive-only error for mark_read: {}",
+        replies[19]
+    );
+}
+
+async fn handle_mock_gmail_imap_conn(
+    tls: tokio_rustls::server::TlsStream<tokio::net::TcpStream>,
+    cmd_log: Arc<Mutex<Vec<String>>>,
+) {
+    let mut reader = BufReader::new(tls);
+    let _ = reader
+        .get_mut()
+        .write_all(b"* OK [CAPABILITY IMAP4rev1 MOVE X-GM-EXT-1] Mock Gmail IMAP ready\r\n")
+        .await;
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let Ok(n) = reader.read_line(&mut line).await else {
+            break;
+        };
+        if n == 0 {
+            break;
+        }
+        let Some((tag_raw, rest)) = line.trim().split_once(' ') else {
+            continue;
+        };
+        let tag = tag_raw.to_string();
+        let raw_cmd = rest.to_string();
+        let upper = rest.to_ascii_uppercase();
+        if let Ok(mut g) = cmd_log.lock() {
+            g.push(raw_cmd);
+        }
+        let reply = if upper.starts_with("LOGIN ") {
+            format!("{tag} OK LOGIN ok\r\n")
+        } else if upper == "CAPABILITY" {
+            format!("* CAPABILITY IMAP4rev1 MOVE X-GM-EXT-1\r\n{tag} OK CAPABILITY ok\r\n")
+        } else if upper.starts_with("LIST ") {
+            // Localized Gmail All Mail with RFC 6154 \All plus a \NoSelect container and custom label.
+            format!(
+                "* LIST (\\HasChildren \\NoSelect) \"/\" \"[Gmail]\"\r\n\
+                 * LIST (\\All \\HasNoChildren) \"/\" \"[Gmail]/Todos\"\r\n\
+                 * LIST (\\HasNoChildren) \"/\" \"Newsletter\"\r\n\
+                 * LIST (\\HasNoChildren) \"/\" \"INBOX\"\r\n\
+                 {tag} OK LIST ok\r\n"
+            )
+        } else if upper.starts_with("SELECT ") {
+            format!("* 1 EXISTS\r\n{tag} OK [READ-WRITE] SELECT ok\r\n")
+        } else if upper.starts_with("UID STORE ") {
+            format!("{tag} OK UID STORE ok\r\n")
+        } else if upper.starts_with("UID MOVE ") {
+            format!("{tag} OK UID MOVE ok\r\n")
+        } else if upper == "LOGOUT" {
+            let _ = reader
+                .get_mut()
+                .write_all(format!("* BYE\r\n{tag} OK LOGOUT\r\n").as_bytes())
+                .await;
+            break;
+        } else {
+            format!("{tag} BAD unsupported\r\n")
+        };
+        if reader.get_mut().write_all(reply.as_bytes()).await.is_err() {
+            break;
+        }
+    }
+}
+
+async fn spawn_mock_gmail_imap() -> (ImapEndpoint, rustls::RootCertStore, Arc<Mutex<Vec<String>>>) {
+    let (acceptor, roots) = test_tls_pair();
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let commands = Arc::new(Mutex::new(Vec::<String>::new()));
+    let cmd_log = Arc::clone(&commands);
+
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let acceptor = acceptor.clone();
+            let cmd_log = Arc::clone(&cmd_log);
+            tokio::spawn(async move {
+                if let Ok(tls) = acceptor.accept(stream).await {
+                    handle_mock_gmail_imap_conn(tls, cmd_log).await;
+                }
+            });
+        }
+    });
+
+    let ep = ImapEndpoint {
+        host: "localhost".into(),
+        port,
+        use_tls: true,
+        auth: AuthMethod::Password {
+            username: "brad@gmail.com".into(),
+            password: SecretString::new("secret"),
+        },
+    };
+    (ep, roots, commands)
+}
+
+#[tokio::test]
+async fn gmail_archive_from_inbox_discovers_localized_all_mail_and_marks_read() {
+    let (ep, roots, commands) = spawn_mock_gmail_imap().await;
+
+    // 1. INBOX archive with mark_read=true discovers localized \All folder and sets \Seen before UID MOVE.
+    let res1 = triage_message_with_roots(
+        &ep,
+        "INBOX",
+        77,
+        &MailTriageAction::Archive { mark_read: true },
+        roots.clone(),
+    )
+    .await
+    .expect("gmail inbox archive mark_read=true");
+    assert_eq!(res1, "marked as read and archived to '[Gmail]/Todos'");
+
+    {
+        let log = commands.lock().expect("lock");
+        let store_pos = log
+            .iter()
+            .position(|c| c == "UID STORE 77 +FLAGS.SILENT (\\Seen)")
+            .expect("must mark read");
+        let move_pos = log
+            .iter()
+            .position(|c| c.contains("UID MOVE 77") && c.contains("[Gmail]/Todos"))
+            .expect("must move to localized \\All mailbox");
+        assert!(
+            store_pos < move_pos,
+            "must mark read before UID MOVE: {log:?}"
+        );
+    }
+    commands.lock().expect("lock").clear();
+
+    // 2. INBOX archive with mark_read=false skips +FLAGS (\Seen) and moves to \All.
+    let res2 = triage_message_with_roots(
+        &ep,
+        "INBOX",
+        78,
+        &MailTriageAction::Archive { mark_read: false },
+        roots,
+    )
+    .await
+    .expect("gmail inbox archive mark_read=false");
+    assert_eq!(res2, "archived to '[Gmail]/Todos'");
+
+    let log = commands.lock().expect("lock");
+    assert!(
+        !log.iter().any(|c| c.starts_with("UID STORE ")),
+        "mark_read=false must not touch flags: {log:?}"
+    );
+    assert!(
+        log.iter()
+            .any(|c| c.contains("UID MOVE 78") && c.contains("[Gmail]/Todos")),
+        "must move to localized \\All mailbox: {log:?}"
+    );
+}
+
+#[tokio::test]
+async fn gmail_archive_from_label_or_all_mail_strips_inbox_label_only() {
+    let (ep, roots, commands) = spawn_mock_gmail_imap().await;
+
+    // 1. Archiving from a custom Gmail label ("Newsletter") strips only \Inbox (never UID MOVE).
+    let res1 = triage_message_with_roots(
+        &ep,
+        "Newsletter",
+        88,
+        &MailTriageAction::Archive { mark_read: true },
+        roots.clone(),
+    )
+    .await
+    .expect("gmail label archive mark_read=true");
+    assert!(res1.contains("marked as read"));
+    assert!(res1.contains("\\Inbox"));
+    {
+        let log = commands.lock().expect("lock");
+        let seen_pos = log
+            .iter()
+            .position(|c| c == "UID STORE 88 +FLAGS.SILENT (\\Seen)")
+            .expect("must mark read");
+        let label_pos = log
+            .iter()
+            .position(|c| c == "UID STORE 88 -X-GM-LABELS.SILENT (\\Inbox)")
+            .expect("must strip \\Inbox label");
+        assert!(seen_pos < label_pos, "must mark read before removing label");
+        assert!(
+            !log.iter().any(|c| c.starts_with("UID MOVE ")),
+            "must never UID MOVE out of a custom label folder: {log:?}"
+        );
+    }
+    commands.lock().expect("lock").clear();
+
+    // 2. Archiving from [Gmail]/Todos with mark_read=false only strips \Inbox.
+    let res2 = triage_message_with_roots(
+        &ep,
+        "[Gmail]/Todos",
+        89,
+        &MailTriageAction::Archive { mark_read: false },
+        roots,
+    )
+    .await
+    .expect("gmail all-mail archive mark_read=false");
+    assert!(res2.contains("\\Inbox"));
+    assert!(!res2.contains("marked as read"));
+
+    let log = commands.lock().expect("lock");
+    assert!(
+        log.iter()
+            .any(|c| c == "UID STORE 89 -X-GM-LABELS.SILENT (\\Inbox)"),
+        "must strip \\Inbox label: {log:?}"
+    );
+    assert!(
+        !log.iter().any(|c| c.contains("+FLAGS.SILENT")),
+        "mark_read=false must not set \\Seen: {log:?}"
+    );
+    assert!(
+        !log.iter().any(|c| c.starts_with("UID MOVE ")),
+        "must not UID MOVE from All Mail: {log:?}"
+    );
+}
+
+#[derive(Clone, Copy, Debug)]
+enum WriteFailureMode {
+    UidStoreNo,
+    UidStoreBad,
+    UidStoreEof,
+    ListNoAfterMatch,
+    ListBadAfterMatch,
+    ListEofAfterMatch,
+}
+
+async fn handle_failing_write_imap_conn<S>(
+    tls: S,
+    cmd_log: Arc<Mutex<Vec<String>>>,
+    mode: WriteFailureMode,
+    gmail: bool,
+) where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let mut reader = BufReader::new(tls);
+    let caps = if gmail {
+        "IMAP4rev1 MOVE X-GM-EXT-1"
+    } else {
+        "IMAP4rev1 MOVE"
+    };
+    let _ = reader
+        .get_mut()
+        .write_all(format!("* OK [CAPABILITY {caps}] Mock\r\n").as_bytes())
+        .await;
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let Ok(n) = reader.read_line(&mut line).await else {
+            break;
+        };
+        if n == 0 {
+            break;
+        }
+        let Some((tag_raw, rest)) = line.trim().split_once(' ') else {
+            continue;
+        };
+        let tag = tag_raw.to_string();
+        let upper = rest.to_ascii_uppercase();
+        if let Ok(mut g) = cmd_log.lock() {
+            g.push(rest.to_string());
+        }
+        let reply = if upper.starts_with("LOGIN ") {
+            format!("{tag} OK LOGIN ok\r\n")
+        } else if upper == "CAPABILITY" {
+            format!("* CAPABILITY {caps}\r\n{tag} OK CAPABILITY ok\r\n")
+        } else if upper.starts_with("SELECT ") {
+            format!("* 1 EXISTS\r\n{tag} OK [READ-WRITE] SELECT ok\r\n")
+        } else if upper.starts_with("LIST ") {
+            let entries = "* LIST (\\Drafts) \"/\" \"Drafts\"\r\n\
+                           * LIST (\\Archive) \"/\" \"Archive\"\r\n\
+                           * LIST (\\All) \"/\" \"[Gmail]/All Mail\"\r\n";
+            match mode {
+                WriteFailureMode::ListNoAfterMatch => {
+                    format!("{entries}{tag} NO [NOPERM] LIST denied\r\n")
+                }
+                WriteFailureMode::ListBadAfterMatch => {
+                    format!("{entries}{tag} BAD LIST failed\r\n")
+                }
+                WriteFailureMode::ListEofAfterMatch => {
+                    let _ = reader.get_mut().write_all(entries.as_bytes()).await;
+                    let _ = reader.get_mut().shutdown().await;
+                    break;
+                }
+                _ => format!("{entries}{tag} OK LIST ok\r\n"),
+            }
+        } else if upper.starts_with("UID STORE ") {
+            match mode {
+                WriteFailureMode::UidStoreNo => {
+                    format!("* 1 FETCH (UID 77 FLAGS ())\r\n{tag} NO [READ-ONLY] cannot store\r\n")
+                }
+                WriteFailureMode::UidStoreBad => format!("{tag} BAD invalid store syntax\r\n"),
+                WriteFailureMode::UidStoreEof => {
+                    let _ = reader
+                        .get_mut()
+                        .write_all(b"* 1 FETCH (UID 77 FLAGS ())\r\n")
+                        .await;
+                    let _ = reader.get_mut().shutdown().await;
+                    break;
+                }
+                _ => format!("{tag} OK UID STORE ok\r\n"),
+            }
+        } else if upper.starts_with("UID MOVE ") {
+            format!("{tag} OK UID MOVE ok\r\n")
+        } else if upper == "LOGOUT" {
+            let _ = reader
+                .get_mut()
+                .write_all(format!("* BYE\r\n{tag} OK LOGOUT\r\n").as_bytes())
+                .await;
+            break;
+        } else {
+            format!("{tag} BAD unsupported\r\n")
+        };
+        if reader.get_mut().write_all(reply.as_bytes()).await.is_err() {
+            break;
+        }
+    }
+}
+
+async fn spawn_failing_write_imap(
+    mode: WriteFailureMode,
+    gmail: bool,
+) -> (ImapEndpoint, RootCertStore, Arc<Mutex<Vec<String>>>) {
+    let (acceptor, roots) = test_tls_pair();
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let commands = Arc::new(Mutex::new(Vec::<String>::new()));
+    let cmd_log = Arc::clone(&commands);
+
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let acceptor = acceptor.clone();
+            let cmd_log = Arc::clone(&cmd_log);
+            tokio::spawn(async move {
+                if let Ok(tls) = acceptor.accept(stream).await {
+                    handle_failing_write_imap_conn(tls, cmd_log, mode, gmail).await;
+                }
+            });
+        }
+    });
+
+    let ep = ImapEndpoint {
+        host: "localhost".into(),
+        port,
+        use_tls: true,
+        auth: AuthMethod::Password {
+            username: "alice@example.com".into(),
+            password: SecretString::new("secret"),
+        },
+    };
+    (ep, roots, commands)
+}
+
+#[tokio::test]
+async fn imap_uid_store_and_list_propagate_tagged_no_bad_and_eof() {
+    for (mode, expected_substr) in [
+        (WriteFailureMode::UidStoreNo, "NO"),
+        (WriteFailureMode::UidStoreBad, "BAD"),
+        (WriteFailureMode::UidStoreEof, "unexpected EOF"),
+    ] {
+        // 1. MarkRead and Archive(mark_read=true) must fail and never proceed to UID MOVE.
+        let (ep, roots, cmds) = spawn_failing_write_imap(mode, false).await;
+        let err =
+            triage_message_with_roots(&ep, "INBOX", 77, &MailTriageAction::MarkRead, roots.clone())
+                .await
+                .expect_err("UID STORE failure must not be swallowed");
+        assert!(
+            err.to_string().contains(expected_substr),
+            "expected '{expected_substr}' for {mode:?}, got: {err}"
+        );
+
+        let arch_err = triage_message_with_roots(
+            &ep,
+            "INBOX",
+            77,
+            &MailTriageAction::Archive { mark_read: true },
+            roots,
+        )
+        .await
+        .expect_err("UID STORE failure during archive must abort before UID MOVE");
+        assert!(
+            arch_err.to_string().contains(expected_substr),
+            "expected '{expected_substr}' for {mode:?}, got: {arch_err}"
+        );
+        {
+            let log = cmds.lock().expect("lock");
+            assert!(
+                !log.iter().any(|c| c.starts_with("UID MOVE ")),
+                "must not UID MOVE after UID STORE failure ({mode:?}): {log:?}"
+            );
+        }
+
+        // 2. Gmail non-INBOX archive (-X-GM-LABELS.SILENT (\Inbox)) must also propagate failure.
+        let (gmail_ep, gmail_roots, _) = spawn_failing_write_imap(mode, true).await;
+        let gmail_err = triage_message_with_roots(
+            &gmail_ep,
+            "Newsletter",
+            88,
+            &MailTriageAction::Archive { mark_read: false },
+            gmail_roots,
+        )
+        .await
+        .expect_err("Gmail X-GM-LABELS UID STORE failure must not be swallowed");
+        assert!(
+            gmail_err.to_string().contains(expected_substr),
+            "expected '{expected_substr}' for Gmail {mode:?}, got: {gmail_err}"
+        );
+    }
+
+    let draft = OutboundEmail {
+        from: "alice@example.com".into(),
+        to: vec!["bob@example.com".into()],
+        cc: Vec::new(),
+        subject: "Draft".into(),
+        body: "Body".into(),
+        in_reply_to: None,
+    };
+
+    for (mode, expected_substr) in [
+        (WriteFailureMode::ListNoAfterMatch, "NO"),
+        (WriteFailureMode::ListBadAfterMatch, "BAD"),
+        (WriteFailureMode::ListEofAfterMatch, "unexpected EOF"),
+    ] {
+        let (ep, roots, cmds) = spawn_failing_write_imap(mode, false).await;
+
+        let draft_err = create_draft_with_roots(&ep, &draft, None, roots.clone())
+            .await
+            .expect_err("LIST failure must abort create_draft without falling back to Drafts");
+        assert!(
+            draft_err.to_string().contains(expected_substr),
+            "expected '{expected_substr}' for create_draft {mode:?}, got: {draft_err}"
+        );
+
+        let arch_err = triage_message_with_roots(
+            &ep,
+            "INBOX",
+            77,
+            &MailTriageAction::Archive { mark_read: true },
+            roots,
+        )
+        .await
+        .expect_err("LIST failure must abort archive even if matching LIST entry arrived");
+        assert!(
+            arch_err.to_string().contains(expected_substr),
+            "expected '{expected_substr}' for archive {mode:?}, got: {arch_err}"
+        );
+
+        let log = cmds.lock().expect("lock");
+        assert!(
+            !log.iter().any(|c| c.starts_with("APPEND ")
+                || c.starts_with("UID STORE ")
+                || c.starts_with("UID MOVE ")),
+            "must not write after failed LIST ({mode:?}): {log:?}"
+        );
+    }
+}
+
+async fn handle_encoding_write_imap_conn<S>(
+    tls: S,
+    cmd_log: Arc<Mutex<Vec<String>>>,
+    utf8_accept: bool,
+    gmail: bool,
+) where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let mut reader = BufReader::new(tls);
+    let mut cap_tokens = vec!["IMAP4rev1", "MOVE"];
+    if utf8_accept {
+        cap_tokens.push("ENABLE");
+        cap_tokens.push("UTF8=ACCEPT");
+    }
+    if gmail {
+        cap_tokens.push("X-GM-EXT-1");
+    }
+    let caps = cap_tokens.join(" ");
+    let _ = reader
+        .get_mut()
+        .write_all(format!("* OK [CAPABILITY {caps}] Mock\r\n").as_bytes())
+        .await;
+
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let Ok(n) = reader.read_line(&mut line).await else {
+            break;
+        };
+        if n == 0 {
+            break;
+        }
+        let Some((tag_raw, rest)) = line.trim().split_once(' ') else {
+            continue;
+        };
+        let tag = tag_raw.to_string();
+        let upper = rest.to_ascii_uppercase();
+        if let Ok(mut g) = cmd_log.lock() {
+            g.push(rest.to_string());
+        }
+
+        let reply = if upper.starts_with("LOGIN ") {
+            format!("{tag} OK LOGIN ok\r\n")
+        } else if upper == "CAPABILITY" {
+            format!("* CAPABILITY {caps}\r\n{tag} OK CAPABILITY ok\r\n")
+        } else if utf8_accept && upper == "ENABLE UTF8=ACCEPT" {
+            format!("* ENABLED UTF8=ACCEPT\r\n{tag} OK ENABLE ok\r\n")
+        } else if upper.starts_with("LIST ") {
+            if utf8_accept {
+                format!(
+                    "* LIST (\\Drafts) \"/\" \"Entwürfe\"\r\n\
+                     * LIST (\\Archive) \"/\" \"Archive & More\"\r\n\
+                     * LIST (\\All) \"/\" \"[Gmail]/日本語\"\r\n\
+                     {tag} OK LIST ok\r\n"
+                )
+            } else {
+                format!(
+                    "* LIST (\\Drafts) \"/\" \"[Gmail]/Entw&APw-rfe\"\r\n\
+                     * LIST (\\Archive) \"/\" \"Archive &- More\"\r\n\
+                     * LIST (\\All) \"/\" \"[Gmail]/&ZeVnLIqe-\"\r\n\
+                     {tag} OK LIST ok\r\n"
+                )
+            }
+        } else if upper.starts_with("APPEND ") {
+            let lit_len: usize = upper
+                .rsplit_once('{')
+                .and_then(|(_, r)| r.strip_suffix('}'))
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+            let _ = reader.get_mut().write_all(b"+ Ready\r\n").await;
+            let mut buf = vec![0u8; lit_len];
+            let _ = reader.read_exact(&mut buf).await;
+            let mut trailing = String::new();
+            let _ = reader.read_line(&mut trailing).await;
+            format!("{tag} OK APPEND ok\r\n")
+        } else if upper.starts_with("SELECT ") {
+            format!("* 1 EXISTS\r\n{tag} OK [READ-WRITE] SELECT ok\r\n")
+        } else if upper.starts_with("UID STORE ")
+            || upper.starts_with("UID MOVE ")
+            || upper.starts_with("UID COPY ")
+        {
+            format!("{tag} OK done\r\n")
+        } else if upper == "LOGOUT" {
+            let _ = reader
+                .get_mut()
+                .write_all(format!("* BYE\r\n{tag} OK LOGOUT\r\n").as_bytes())
+                .await;
+            break;
+        } else {
+            format!("{tag} BAD unsupported\r\n")
+        };
+        if reader.get_mut().write_all(reply.as_bytes()).await.is_err() {
+            break;
+        }
+    }
+}
+
+async fn spawn_encoding_write_imap(
+    utf8_accept: bool,
+    gmail: bool,
+) -> (ImapEndpoint, RootCertStore, Arc<Mutex<Vec<String>>>) {
+    let (acceptor, roots) = test_tls_pair();
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let commands = Arc::new(Mutex::new(Vec::<String>::new()));
+    let cmd_log = Arc::clone(&commands);
+
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let acceptor = acceptor.clone();
+            let cmd_log = Arc::clone(&cmd_log);
+            tokio::spawn(async move {
+                if let Ok(tls) = acceptor.accept(stream).await {
+                    handle_encoding_write_imap_conn(tls, cmd_log, utf8_accept, gmail).await;
+                }
+            });
+        }
+    });
+
+    let ep = ImapEndpoint {
+        host: "localhost".into(),
+        port,
+        use_tls: true,
+        auth: AuthMethod::Password {
+            username: "alice@example.com".into(),
+            password: SecretString::new("secret"),
+        },
+    };
+    (ep, roots, commands)
+}
+
+#[tokio::test]
+async fn imap_write_uses_mutf7_without_utf8_accept() {
+    let draft = OutboundEmail {
+        from: "alice@example.com".into(),
+        to: vec!["bob@example.com".into()],
+        cc: Vec::new(),
+        subject: "Unicode Folder Draft".into(),
+        body: "Hello".into(),
+        in_reply_to: None,
+    };
+
+    // 1. Non-UTF8 non-Gmail server: MUTF-7 decode on LIST + MUTF-7 encode on APPEND/SELECT/MOVE/COPY.
+    let (ep1, roots1, cmds1) = spawn_encoding_write_imap(false, false).await;
+
+    let (discovered_drafts, _) = create_draft_with_roots(&ep1, &draft, None, roots1.clone())
+        .await
+        .expect("discovered MUTF-7 drafts");
+    assert_eq!(discovered_drafts, "[Gmail]/Entwürfe");
+
+    let (explicit_drafts, _) =
+        create_draft_with_roots(&ep1, &draft, Some("Entwürfe"), roots1.clone())
+            .await
+            .expect("explicit MUTF-7 drafts");
+    assert_eq!(explicit_drafts, "Entwürfe");
+
+    // Self-move guard must match decoded "Archive & More" against caller UTF-8 "Archive & More".
+    let already = triage_message_with_roots(
+        &ep1,
+        "Archive & More",
+        42,
+        &MailTriageAction::Archive { mark_read: true },
+        roots1.clone(),
+    )
+    .await
+    .expect("MUTF-7 self-move guard");
+    assert_eq!(already, "marked as read (already in 'Archive & More')");
+
+    let moved = triage_message_with_roots(
+        &ep1,
+        "INBOX",
+        43,
+        &MailTriageAction::Archive { mark_read: false },
+        roots1.clone(),
+    )
+    .await
+    .expect("MUTF-7 archive move");
+    assert_eq!(moved, "archived to 'Archive & More'");
+
+    let copied = triage_message_with_roots(
+        &ep1,
+        "INBOX",
+        44,
+        &MailTriageAction::AddLabel("Café".into()),
+        roots1,
+    )
+    .await
+    .expect("MUTF-7 UID COPY");
+    assert_eq!(copied, "copied to folder 'Café'");
+
+    {
+        let log = cmds1.lock().expect("lock");
+        assert!(
+            !log.iter().any(|c| c == "ENABLE UTF8=ACCEPT"),
+            "must not send ENABLE UTF8=ACCEPT when unsupported: {log:?}"
+        );
+        assert!(
+            log.iter()
+                .any(|c| c.starts_with("APPEND \"[Gmail]/Entw&APw-rfe\"")),
+            "discovered Drafts must use MUTF-7 wire name: {log:?}"
+        );
+        assert!(
+            log.iter().any(|c| c.starts_with("APPEND \"Entw&APw-rfe\"")),
+            "explicit Drafts must be MUTF-7 encoded: {log:?}"
+        );
+        assert!(
+            log.iter().any(|c| c == "SELECT \"Archive &- More\""),
+            "SELECT must MUTF-7 encode ampersand: {log:?}"
+        );
+        assert!(
+            !log.iter().any(|c| c.starts_with("UID MOVE 42")),
+            "self-move guard must block UID MOVE when decoded Archive matches mailbox: {log:?}"
+        );
+        assert!(
+            log.iter().any(|c| c == "UID MOVE 43 \"Archive &- More\""),
+            "UID MOVE must send MUTF-7 wire name: {log:?}"
+        );
+        assert!(
+            log.iter().any(|c| c == "UID COPY 44 \"Caf&AOk-\""),
+            "UID COPY must MUTF-7 encode non-ASCII target: {log:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn imap_write_gmail_mutf7_and_utf8_accept_negotiation() {
+    let draft = OutboundEmail {
+        from: "alice@example.com".into(),
+        to: vec!["bob@example.com".into()],
+        cc: Vec::new(),
+        subject: "Unicode Folder Draft".into(),
+        body: "Hello".into(),
+        in_reply_to: None,
+    };
+
+    // 1. Non-UTF8 Gmail server: MUTF-7 encode SELECT + X-GM-LABELS + localized \All UID MOVE.
+    let (ep2, roots2, cmds2) = spawn_encoding_write_imap(false, true).await;
+    let labeled = triage_message_with_roots(
+        &ep2,
+        "R&D",
+        55,
+        &MailTriageAction::AddLabel("Café".into()),
+        roots2.clone(),
+    )
+    .await
+    .expect("Gmail MUTF-7 add_label");
+    assert_eq!(labeled, "added Gmail label 'Café'");
+
+    let gmail_archived = triage_message_with_roots(
+        &ep2,
+        "INBOX",
+        56,
+        &MailTriageAction::Archive { mark_read: false },
+        roots2,
+    )
+    .await
+    .expect("Gmail MUTF-7 archive");
+    assert_eq!(gmail_archived, "archived to '[Gmail]/日本語'");
+
+    {
+        let log = cmds2.lock().expect("lock");
+        assert!(
+            log.iter().any(|c| c == "SELECT \"R&-D\""),
+            "Gmail SELECT must MUTF-7 encode: {log:?}"
+        );
+        assert!(
+            log.iter()
+                .any(|c| c == "UID STORE 55 +X-GM-LABELS.SILENT (\"Caf&AOk-\")"),
+            "Gmail X-GM-LABELS must MUTF-7 encode when UTF8=ACCEPT is inactive: {log:?}"
+        );
+        assert!(
+            log.iter()
+                .any(|c| c == "UID MOVE 56 \"[Gmail]/&ZeVnLIqe-\""),
+            "Gmail archive UID MOVE must use wire MUTF-7 name: {log:?}"
+        );
+    }
+
+    // 2. RFC 6855 UTF8=ACCEPT server: negotiates ENABLE UTF8=ACCEPT and sends direct UTF-8.
+    let (ep3, roots3, cmds3) = spawn_encoding_write_imap(true, true).await;
+    let (utf8_drafts, _) = create_draft_with_roots(&ep3, &draft, None, roots3.clone())
+        .await
+        .expect("UTF8=ACCEPT create_draft");
+    assert_eq!(utf8_drafts, "Entwürfe");
+
+    let utf8_arch = triage_message_with_roots(
+        &ep3,
+        "INBOX",
+        66,
+        &MailTriageAction::Archive { mark_read: true },
+        roots3.clone(),
+    )
+    .await
+    .expect("UTF8=ACCEPT archive");
+    assert_eq!(utf8_arch, "marked as read and archived to '[Gmail]/日本語'");
+
+    let utf8_lbl = triage_message_with_roots(
+        &ep3,
+        "Café",
+        67,
+        &MailTriageAction::AddLabel("R&D".into()),
+        roots3,
+    )
+    .await
+    .expect("UTF8=ACCEPT add_label");
+    assert_eq!(utf8_lbl, "added Gmail label 'R&D'");
+
+    {
+        let log = cmds3.lock().expect("lock");
+        assert!(
+            log.iter().any(|c| c == "ENABLE UTF8=ACCEPT"),
+            "must negotiate ENABLE UTF8=ACCEPT when supported: {log:?}"
+        );
+        assert!(
+            log.iter().any(|c| c.starts_with("APPEND \"Entwürfe\"")),
+            "APPEND must use raw UTF-8 when UTF8=ACCEPT enabled: {log:?}"
+        );
+        assert!(
+            log.iter().any(|c| c == "UID MOVE 66 \"[Gmail]/日本語\""),
+            "UID MOVE must use raw UTF-8 when UTF8=ACCEPT enabled: {log:?}"
+        );
+        assert!(
+            log.iter().any(|c| c == "SELECT \"Café\""),
+            "SELECT must use raw UTF-8 when UTF8=ACCEPT enabled: {log:?}"
+        );
+        assert!(
+            log.iter()
+                .any(|c| c == "UID STORE 67 +X-GM-LABELS.SILENT (\"R&D\")"),
+            "X-GM-LABELS must use raw UTF-8 when UTF8=ACCEPT enabled: {log:?}"
         );
     }
 }

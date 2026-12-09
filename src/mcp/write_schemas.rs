@@ -68,7 +68,7 @@ fn create_draft_schema(ann: &Value) -> Value {
 fn triage_message_schema(ann: &Value) -> Value {
     json!({
         "name": "triage_message",
-        "description": "Perform a reversible triage action on an email (mark_read, mark_unread, star, unstar, archive, or add_label).",
+        "description": "Perform a reversible triage action on an email (mark_read, mark_unread, star, unstar, archive, or add_label). Archiving removes the message from INBOX while preserving custom Gmail labels and marks it read by default (set mark_read=false to keep unread).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -76,7 +76,8 @@ fn triage_message_schema(ann: &Value) -> Value {
                 "mailbox": { "type": "string", "description": "Mailbox containing the message (default INBOX)." },
                 "uid": { "type": "integer", "minimum": 1, "description": "IMAP UID from search_messages." },
                 "action": { "type": "string", "enum": ["mark_read", "mark_unread", "star", "unstar", "archive", "add_label"] },
-                "label": { "type": "string", "description": "Label or folder name (required when action is 'add_label')." }
+                "label": { "type": "string", "description": "Label or folder name (required when action is 'add_label')." },
+                "mark_read": { "type": "boolean", "description": "When action is 'archive', also mark the message as read (default true)." }
             },
             "required": ["account", "uid", "action"],
             "additionalProperties": false
