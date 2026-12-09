@@ -3,6 +3,8 @@
 //! Merges OS-native account brokers (GNOME Online Accounts on Linux; future EventKit/Contacts
 //! on macOS and Outlook/Credential Manager on Windows) with manually configured accounts.
 
+mod dispatch;
+mod doctor;
 #[cfg(target_os = "linux")]
 pub mod goa;
 #[cfg(target_os = "linux")]
@@ -11,6 +13,7 @@ mod manual;
 
 use url::{Host, Url};
 
+pub use crate::accounts::doctor::DoctorReport;
 use crate::accounts::manual::{
     manual_summary, resolve_manual_caldav, resolve_manual_carddav, resolve_manual_imap,
     resolve_manual_smtp,
@@ -19,22 +22,13 @@ use crate::config::{AppConfig, ManualAccountConfig};
 use crate::error::{FolioError, Result};
 use crate::model::{AccountSummary, HttpEndpoint, ImapEndpoint, SmtpEndpoint};
 
-/// Diagnostic status reported by `folio-mcp doctor`.
-#[derive(Debug, Clone)]
-pub struct DoctorReport {
-    /// Operating system target name.
-    pub os: &'static str,
-    /// Status lines for each backend.
-    pub checks: Vec<(String, String)>,
-    /// Total discovered accounts.
-    pub accounts: Vec<AccountSummary>,
-}
-
 /// Discovered internal account entry linking public metadata to its backend resolver.
 #[derive(Debug, Clone)]
-enum DiscoveredAccount {
+pub(crate) enum DiscoveredAccount {
     #[cfg(target_os = "linux")]
     Goa(goa::GoaAccountRecord),
+    #[cfg(target_os = "linux")]
+    EdsLocal(AccountSummary),
     Manual(ManualAccountConfig),
 }
 
@@ -43,6 +37,8 @@ impl DiscoveredAccount {
         match self {
             #[cfg(target_os = "linux")]
             Self::Goa(rec) => rec.summary.clone(),
+            #[cfg(target_os = "linux")]
+            Self::EdsLocal(summary) => summary.clone(),
             Self::Manual(cfg) => manual_summary(cfg),
         }
     }
@@ -73,54 +69,17 @@ impl AccountManager {
         Ok(entries.into_iter().map(|entry| entry.summary()).collect())
     }
 
-    /// Runs backend readiness checks without printing or fetching any secrets.
-    pub async fn doctor(&self) -> DoctorReport {
-        let mut checks = Vec::new();
-
-        #[cfg(target_os = "linux")]
-        if self.config.discovery.gnome_online_accounts {
-            match goa::discover_accounts().await {
-                Ok(list) => checks.push((
-                    "GNOME Online Accounts (D-Bus)".into(),
-                    format!("OK ({} account(s) found)", list.len()),
-                )),
-                Err(err) => checks.push((
-                    "GNOME Online Accounts (D-Bus)".into(),
-                    format!("Unavailable ({err})"),
-                )),
-            }
-        } else {
-            checks.push((
-                "GNOME Online Accounts (D-Bus)".into(),
-                "Disabled in config".into(),
-            ));
-        }
-
-        #[cfg(not(target_os = "linux"))]
-        checks.push((
-            "OS Account Auto-Discovery".into(),
-            "Manual config + OS keyring active (native macOS/Windows adapters planned)".into(),
-        ));
-
-        checks.push((
-            "Manual Config Accounts".into(),
-            format!("{} configured", self.config.accounts.len()),
-        ));
-
-        let accounts = self.list_accounts().await.unwrap_or_default();
-        DoctorReport {
-            os: std::env::consts::OS,
-            checks,
-            accounts,
-        }
-    }
-
     /// Resolves an account's IMAP endpoint and live auth credentials.
     pub async fn resolve_imap(&self, account_id: &str) -> Result<ImapEndpoint> {
         let account = self.find_account(account_id).await?;
         match account {
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => goa::resolve_imap(&rec).await,
+            #[cfg(target_os = "linux")]
+            DiscoveredAccount::EdsLocal(summary) => Err(FolioError::UnsupportedCapability {
+                account: summary.id,
+                capability: "mail",
+            }),
             DiscoveredAccount::Manual(cfg) => resolve_manual_imap(&cfg).await,
         }
     }
@@ -131,6 +90,11 @@ impl AccountManager {
         match account {
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => goa::resolve_smtp(&rec).await,
+            #[cfg(target_os = "linux")]
+            DiscoveredAccount::EdsLocal(summary) => Err(FolioError::UnsupportedCapability {
+                account: summary.id,
+                capability: "smtp",
+            }),
             DiscoveredAccount::Manual(cfg) => resolve_manual_smtp(&cfg).await,
         }
     }
@@ -153,6 +117,11 @@ impl AccountManager {
         match account {
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => goa::resolve_caldav(&rec).await,
+            #[cfg(target_os = "linux")]
+            DiscoveredAccount::EdsLocal(summary) => Err(FolioError::UnsupportedCapability {
+                account: summary.id,
+                capability: "CalDAV",
+            }),
             DiscoveredAccount::Manual(cfg) => resolve_manual_caldav(&cfg).await,
         }
     }
@@ -163,6 +132,11 @@ impl AccountManager {
         match account {
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => goa::resolve_carddav(&rec).await,
+            #[cfg(target_os = "linux")]
+            DiscoveredAccount::EdsLocal(summary) => Err(FolioError::UnsupportedCapability {
+                account: summary.id,
+                capability: "CardDAV",
+            }),
             DiscoveredAccount::Manual(cfg) => resolve_manual_carddav(&cfg).await,
         }
     }
@@ -173,11 +147,16 @@ impl AccountManager {
         match account {
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => goa::resolve_tasks(&rec).await,
+            #[cfg(target_os = "linux")]
+            DiscoveredAccount::EdsLocal(summary) => Err(FolioError::UnsupportedCapability {
+                account: summary.id,
+                capability: "tasks",
+            }),
             DiscoveredAccount::Manual(cfg) => Ok((resolve_manual_caldav(&cfg).await?, false)),
         }
     }
 
-    async fn find_account(&self, account_id: &str) -> Result<DiscoveredAccount> {
+    pub(crate) async fn find_account(&self, account_id: &str) -> Result<DiscoveredAccount> {
         if account_id.trim().is_empty() {
             return Err(FolioError::AccountNotFound(account_id.to_string()));
         }
@@ -193,10 +172,35 @@ impl AccountManager {
         let mut results = Vec::new();
 
         #[cfg(target_os = "linux")]
+        let eds_catalog = if self.config.discovery.evolution_data_server {
+            match crate::eds::discover_catalog().await {
+                Ok(cat) => Some(cat),
+                Err(err) => {
+                    tracing::debug!("Evolution Data Server unavailable: {err}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
+        #[cfg(target_os = "linux")]
         if self.config.discovery.gnome_online_accounts {
             match goa::discover_accounts().await {
                 Ok(goa_accounts) => {
-                    for rec in goa_accounts {
+                    for mut rec in goa_accounts {
+                        if let Some(cat) = &eds_catalog {
+                            if !rec.calendar_disabled
+                                && !cat.calendars_for_goa(&rec.summary.id).is_empty()
+                            {
+                                rec.summary.capabilities.calendar = true;
+                            }
+                            if !rec.contacts_disabled
+                                && !cat.addressbooks_for_goa(&rec.summary.id).is_empty()
+                            {
+                                rec.summary.capabilities.contacts = true;
+                            }
+                        }
                         if self
                             .config
                             .discovery
@@ -210,6 +214,18 @@ impl AccountManager {
                     tracing::debug!("GNOME Online Accounts unavailable: {err}");
                 }
             }
+        }
+
+        #[cfg(target_os = "linux")]
+        if let Some(summary) = eds_catalog
+            .as_ref()
+            .and_then(crate::eds::local_account_summary)
+            && self
+                .config
+                .discovery
+                .is_account_allowed(&summary.id, summary.email.as_deref())
+        {
+            results.push(DiscoveredAccount::EdsLocal(summary));
         }
 
         for manual in &self.config.accounts {

@@ -3,8 +3,6 @@
 use serde_json::{Value, json};
 
 use crate::accounts::AccountManager;
-use crate::caldav;
-use crate::carddav;
 use crate::config::{HARD_MAX_RESULTS, WritesConfig};
 use crate::error::{FolioError, Result};
 use crate::mail;
@@ -142,8 +140,7 @@ async fn dispatch_calendar_tool(
         "list_calendars" => {
             reject_unknown_keys(args, &["account"])?;
             let account = req_str(args, "account", MAX_ACCOUNT_ARG_BYTES)?;
-            let ep = manager.resolve_caldav(account).await?;
-            let calendars = caldav::list_calendars(&ep).await?;
+            let calendars = manager.list_calendars(account).await?;
             Ok(json!({ "calendars": calendars }))
         }
         "list_events" => {
@@ -154,9 +151,9 @@ async fn dispatch_calendar_tool(
             let end = opt_str(args, "end", MAX_DATE_ARG_BYTES)?;
             let limit = opt_limit(args, "limit", safety, HARD_MAX_RESULTS)?;
             let body_budget = per_item_body_chars(safety.effective_max_body_chars(), limit);
-            let ep = manager.resolve_caldav(account).await?;
-            let events =
-                caldav::list_events(&ep, calendar_id, start, end, limit, body_budget).await?;
+            let events = manager
+                .list_events(account, calendar_id, start, end, limit, body_budget)
+                .await?;
             Ok(json!({ "events": events }))
         }
         _ => unreachable!(),
@@ -178,16 +175,16 @@ async fn dispatch_contacts_tool(
             let query = opt_str(args, "query", MAX_QUERY_ARG_BYTES)?;
             let limit = opt_limit(args, "limit", safety, HARD_MAX_RESULTS)?;
             let body_budget = per_item_body_chars(max_body, limit);
-            let ep = manager.resolve_carddav(account).await?;
-            let contacts = carddav::search_contacts(&ep, query, limit, body_budget).await?;
+            let contacts = manager
+                .search_contacts(account, query, limit, body_budget)
+                .await?;
             Ok(json!({ "contacts": contacts }))
         }
         "get_contact" => {
             reject_unknown_keys(args, &["account", "contact_id"])?;
             let account = req_str(args, "account", MAX_ACCOUNT_ARG_BYTES)?;
             let contact_id = req_str(args, "contact_id", MAX_IDENTIFIER_ARG_BYTES)?;
-            let ep = manager.resolve_carddav(account).await?;
-            let contact = carddav::get_contact(&ep, contact_id, max_body).await?;
+            let contact = manager.get_contact(account, contact_id, max_body).await?;
             Ok(json!({ "contact": contact }))
         }
         _ => unreachable!(),
@@ -310,7 +307,7 @@ fn calendar_tool_definitions(ro: &Value) -> Vec<Value> {
     vec![
         json!({
             "name": "list_calendars",
-            "description": "List available CalDAV calendars for an account.",
+            "description": "List available calendars for an account (CalDAV or Linux Evolution Data Server local cache when --eds is enabled).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -345,7 +342,7 @@ fn contacts_tool_definitions(ro: &Value) -> Vec<Value> {
     vec![
         json!({
             "name": "search_contacts",
-            "description": "Search CardDAV contacts by name, email, phone, or organization.",
+            "description": "Search contacts by name, email, phone, or organization (CardDAV or Linux Evolution Data Server local cache when --eds is enabled).",
             "inputSchema": {
                 "type": "object",
                 "properties": {

@@ -10,6 +10,8 @@ use crate::sanitize::SecretString;
 pub enum AccountSource {
     /// Discovered automatically from GNOME Online Accounts over D-Bus.
     GnomeOnlineAccounts,
+    /// Discovered from Linux Evolution Data Server (EDS) over D-Bus.
+    EvolutionDataServer,
     /// Configured manually in `~/.config/folio-mcp/config.toml`.
     ManualConfig,
 }

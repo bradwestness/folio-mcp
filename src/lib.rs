@@ -5,6 +5,7 @@ pub mod accounts;
 pub mod caldav;
 pub mod carddav;
 pub mod config;
+pub mod eds;
 pub mod error;
 pub mod keyring_store;
 pub mod mail;

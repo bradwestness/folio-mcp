@@ -111,6 +111,8 @@ pub(crate) fn parse_goa_object(
         smtp,
         caldav_url,
         carddav_url,
+        calendar_disabled: cal_disabled,
+        contacts_disabled,
         google_tasks_enabled,
     })
 }
