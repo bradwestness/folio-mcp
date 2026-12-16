@@ -237,6 +237,7 @@ async fn serve_connection(
 
     let mut builder = http1::Builder::new();
     builder
+        .half_close(true)
         .keep_alive(true)
         .timer(TokioTimer::new())
         .header_read_timeout(HEADER_READ_TIMEOUT)

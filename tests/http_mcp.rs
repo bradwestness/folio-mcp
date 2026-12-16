@@ -92,13 +92,12 @@ impl RunningHttpServer {
 
 async fn send_raw_http(addr: SocketAddr, raw_request: &[u8]) -> String {
     let mut stream = TcpStream::connect(addr).await.expect("connect");
-    stream.write_all(raw_request).await.expect("write");
-    stream.shutdown().await.expect("shutdown write");
+    // Ignore write errors if the server rejects an oversized request early and closes the socket.
+    let _ = stream.write_all(raw_request).await;
     let mut buf = Vec::new();
-    tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut buf))
+    let _ = tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut buf))
         .await
-        .expect("read timeout")
-        .expect("read response");
+        .expect("read timeout");
     String::from_utf8_lossy(&buf).into_owned()
 }
 
@@ -638,16 +637,17 @@ async fn streamable_http_jsonrpc_errors_and_size_caps() {
     let unknown_json: Value = unknown_method.json().await.expect("json");
     assert_eq!(unknown_json["error"]["code"], -32601);
 
-    // Oversized body (> 1 MiB) -> 413 Payload Too Large
-    let huge = "x".repeat(MAX_MCP_LINE_BYTES + 128);
-    let oversized = client
-        .post(srv.url("/mcp"))
-        .header("Content-Type", "application/json")
-        .body(huge)
-        .send()
-        .await
-        .expect("oversized");
-    assert_eq!(oversized.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    // Declared Content-Length > 1 MiB -> immediate 413 Payload Too Large
+    let oversized_len = MAX_MCP_LINE_BYTES + 128;
+    let oversized_hdr = format!(
+        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {oversized_len}\r\nConnection: close\r\n\r\n"
+    );
+    let oversized_resp = send_raw_http(srv.addr, oversized_hdr.as_bytes()).await;
+    assert!(
+        oversized_resp.starts_with("HTTP/1.1 413"),
+        "expected 413 for oversized Content-Length, got: {}",
+        oversized_resp.lines().next().unwrap_or("")
+    );
 
     // Invalid UTF-8 payload -> 400 with -32700
     let bad_utf8 = client
@@ -661,21 +661,32 @@ async fn streamable_http_jsonrpc_errors_and_size_caps() {
     let bad_utf8_json: Value = bad_utf8.json().await.expect("json");
     assert_eq!(bad_utf8_json["error"]["code"], -32700);
 
-    // Chunked oversized body (> 1 MiB without Content-Length) -> 413 Payload Too Large
+    // Chunked oversized body (> 1 MiB without Content-Length) -> 413 Payload Too Large.
+    // Send exact MAX_MCP_LINE_BYTES (16 * 64 KiB) followed by a 1-byte overflow chunk so the
+    // server drains the stream up to the limit and closes cleanly without unread bytes (Windows RST).
+    let mut stream = TcpStream::connect(srv.addr).await.expect("connect chunked");
+    stream
+        .write_all(
+            b"POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
+        )
+        .await
+        .expect("write chunked headers");
     let chunk_size = 64 * 1024;
-    let chunk_hex = format!("{chunk_size:x}\r\n");
-    let mut raw_chunked = Vec::new();
-    raw_chunked.extend_from_slice(
-        b"POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
-    );
-    let block = vec![b'a'; chunk_size];
-    for _ in 0..17 {
-        raw_chunked.extend_from_slice(chunk_hex.as_bytes());
-        raw_chunked.extend_from_slice(&block);
-        raw_chunked.extend_from_slice(b"\r\n");
+    let mut chunk_frame = format!("{chunk_size:x}\r\n").into_bytes();
+    chunk_frame.extend(std::iter::repeat_n(b'a', chunk_size));
+    chunk_frame.extend_from_slice(b"\r\n");
+    for _ in 0..16 {
+        stream
+            .write_all(&chunk_frame)
+            .await
+            .expect("write 64 KiB chunk");
     }
-    raw_chunked.extend_from_slice(b"0\r\n\r\n");
-    let chunked_resp = send_raw_http(srv.addr, &raw_chunked).await;
+    let _ = stream.write_all(b"1\r\na\r\n").await;
+    let mut chunked_buf = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut chunked_buf))
+        .await
+        .expect("chunked read timeout");
+    let chunked_resp = String::from_utf8_lossy(&chunked_buf);
     assert!(
         chunked_resp.starts_with("HTTP/1.1 413"),
         "expected 413 for chunked oversized payload, got: {}",
