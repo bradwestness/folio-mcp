@@ -515,6 +515,7 @@ async fn config_defaults_and_mcp_reject_ek_ids_on_manual_accounts_and_writes() {
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },
+        http: folio_mcp::config::HttpConfig::default(),
         accounts: vec![ManualAccountConfig {
             id: "fastmail".into(),
             name: "Fastmail".into(),

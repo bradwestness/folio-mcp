@@ -105,3 +105,29 @@ carddav_url = "https://carddav.fastmail.com/dav/addressbooks/user/you@fastmail.c
 ```
 
 Pass `--config /path/to/custom.toml` in `args` if you want a scoped configuration (for example, exposing only a personal account to a morning-briefing cron schedule while hiding work accounts).
+
+### Optional Localhost Streamable HTTP Mode (Redstart / Tailscale Serve)
+
+To share one workstation's desktop accounts with a trusted local proxy or tailnet MCP hub (such as Redstart), run `folio-mcp serve --http`:
+
+```bash
+# Store a shared bearer token in a mode-600 file or pass via FOLIO_MCP_HTTP_TOKEN
+openssl rand -hex 32 > ~/.config/folio-mcp/http-token
+chmod 600 ~/.config/folio-mcp/http-token
+
+folio-mcp serve --http 127.0.0.1:8787 --http-token-file ~/.config/folio-mcp/http-token
+```
+
+Optional defaults can also be declared under `[http]` in `~/.config/folio-mcp/config.toml` (never store plaintext tokens inline in `config.toml` — reference a `token_file` path or set `FOLIO_MCP_HTTP_TOKEN`):
+
+```toml
+[http]
+bind = "127.0.0.1:8787"
+path = "/mcp"
+token_file = "/home/you/.config/folio-mcp/http-token"
+# Optional extra Host headers when reverse-proxied behind tailscale serve:
+allowed_hosts = ["workstation.tailnet.ts.net"]
+```
+
+- **Endpoints:** `POST /mcp` (Streamable HTTP JSON-RPC 2.0) and `GET /healthz` (read-only liveness probe returning service name and version only).
+- **Loopback-only:** `folio-mcp` strictly refuses non-loopback bind addresses (`0.0.0.0`, LAN IPs). Expose across a tailnet only via a TLS-terminating reverse proxy such as `tailscale serve` or Redstart's MCP Hub proxy.

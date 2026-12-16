@@ -38,3 +38,12 @@ allow_accounts = ["personal@gmail.com"]
 ```
 
 Combining `--config` with per-schedule MCP definitions lets you attach personal mail/calendar to a daily briefing without exposing corporate accounts to coding agents.
+
+## 5. Localhost Streamable HTTP Hardening
+
+When optional Streamable HTTP mode (`folio-mcp serve --http`) is enabled:
+
+- **Strict loopback binding:** Bind addresses are validated to resolve exclusively to loopback (`127.0.0.1`, `::1`, or `localhost`). Non-loopback sockets are rejected fail-closed.
+- **DNS-rebinding & CSRF protection:** Any request containing an `Origin` header is rejected with `403 Forbidden`, and requests must present a single loopback `Host` header (or an explicitly configured `[http].allowed_hosts` / `--http-allow-host` entry).
+- **Constant-time Bearer authentication:** Optional shared bearer tokens (loaded from `--http-token-file`, `FOLIO_MCP_HTTP_TOKEN`, or `[http].token_file` — never CLI arguments or inline TOML) are compared via SHA-256 digests with `subtle::ConstantTimeEq` and wrapped in redacted `SecretString` values.
+- **Bounded framing & connections:** Requests require `Content-Type: application/json`, enforce the same 1 MiB request/response caps as stdio, cap concurrent HTTP connections (64), and enforce header, body, request, and idle keep-alive timeouts.

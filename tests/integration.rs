@@ -42,6 +42,7 @@ async fn mcp_stdio_handshake_tools_list_and_accounts() {
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },
+        http: folio_mcp::config::HttpConfig::default(),
         accounts: vec![ManualAccountConfig {
             id: "fastmail".into(),
             name: "Fastmail".into(),
@@ -823,6 +824,7 @@ fn empty_manager() -> AccountManager {
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },
+        http: folio_mcp::config::HttpConfig::default(),
         accounts: Vec::new(),
     })
 }
@@ -1050,6 +1052,7 @@ fn manager_with_padded_account(name_len: usize) -> AccountManager {
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },
+        http: folio_mcp::config::HttpConfig::default(),
         accounts: vec![ManualAccountConfig {
             id: "padded".into(),
             name: "x".repeat(name_len),

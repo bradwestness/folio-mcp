@@ -5,17 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark light" />
   <title>folio-mcp — System Mail, Calendar, Contacts &amp; Tasks MCP in Rust</title>
-  <meta name="description" content="A pure-Rust, token-blind, read-only-by-default MCP server bridging GNOME Online Accounts and standard open protocols (IMAP, CalDAV, CardDAV, OS keyring) for AI agents." />
+  <meta name="description" content="A pure-Rust, token-blind, read-only-by-default MCP server bridging GNOME Online Accounts, macOS EventKit/Contacts, and standard open protocols (IMAP, CalDAV, CardDAV, OS keyring) over stdio or localhost Streamable HTTP." />
   <meta name="author" content="Brad Westness" />
   <link rel="canonical" href="https://folio-mcp.westness.cc/" />
-  <meta name="theme-color" content="#0d1117" media="(prefers-color-scheme: dark)" />
-  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#2a1c14" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#9a6c45" media="(prefers-color-scheme: light)" />
 
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="folio-mcp" />
   <meta property="og:locale" content="en_US" />
   <meta property="og:title" content="folio-mcp — System Mail, Calendar, Contacts &amp; Tasks MCP" />
-  <meta property="og:description" content="Pure-Rust, token-blind, read-only-by-default MCP server bridging GNOME Online Accounts, OS keyrings, IMAP, CalDAV, CardDAV, and Google Tasks." />
+  <meta property="og:description" content="Pure-Rust, token-blind, read-only-by-default MCP server bridging GNOME Online Accounts, macOS EventKit/Contacts, OS keyrings, IMAP, CalDAV, CardDAV, and Google Tasks." />
   <meta property="og:url" content="https://folio-mcp.westness.cc/" />
   <meta property="og:image" content="https://folio-mcp.westness.cc/og-image.png" />
   <meta property="og:image:type" content="image/png" />
@@ -25,7 +25,7 @@
 
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="folio-mcp — System Mail, Calendar, Contacts &amp; Tasks MCP" />
-  <meta name="twitter:description" content="Pure-Rust, token-blind, read-only-by-default MCP server bridging GNOME Online Accounts, OS keyrings, IMAP, CalDAV, CardDAV, and Google Tasks." />
+  <meta name="twitter:description" content="Pure-Rust, token-blind, read-only-by-default MCP server bridging GNOME Online Accounts, macOS EventKit/Contacts, OS keyrings, IMAP, CalDAV, CardDAV, and Google Tasks." />
   <meta name="twitter:image" content="https://folio-mcp.westness.cc/og-image.png" />
   <meta name="twitter:image:alt" content="folio-mcp — System Mail, Calendar, Contacts, and Tasks MCP server built in pure Rust." />
 
@@ -46,7 +46,7 @@
     "author": {
       "@type": "Person",
       "name": "Brad Westness",
-      "url": "https://brad.westness.cc/about/"
+      "url": "https://westness.cc"
     }
   }
   </script>
@@ -69,204 +69,435 @@
         <span>folio-mcp</span>
       </a>
       <nav class="nav">
+        <a href="#desk-calendar">Desk Pad</a>
         <a href="#tools">MCP Tools</a>
         <a href="#platforms">Platforms</a>
         <a href="api/">API Docs</a>
         <a href="https://github.com/bradwestness/folio-mcp/wiki">Wiki</a>
         <a href="https://github.com/bradwestness/folio-mcp/blob/main/ROADMAP.md">Roadmap</a>
         <a href="https://github.com/bradwestness/folio-mcp">GitHub</a>
-        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme" title="Toggle color theme">
-          <svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
-          <svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle desk lighting" title="Toggle sunlit study vs late-night desk lamp">
+          <svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          <span class="label-day">Daylight</span>
+          <svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <span class="label-night">Desk Lamp</span>
         </button>
       </nav>
     </div>
   </header>
 
   <main>
-    <section class="hero">
-      <div class="container hero-inner">
-        <img class="hero-logo" src="assets/logo.png" alt="folio-mcp BeOS-style isometric folio logo" width="128" height="128" />
-        <h1>System Mail, Calendar, Contacts &amp; Tasks for AI Agents</h1>
-        <p class="subtitle">
-          A lightweight, pure-Rust, <strong>token-blind, read-only-by-default</strong> MCP server.
-          Reuse accounts already signed into your desktop (starting with <strong>GNOME Online Accounts</strong>)
-          or connect any standard <strong>IMAP</strong>, <strong>CalDAV</strong>, and <strong>CardDAV</strong>
-          provider backed by your native OS keyring&mdash;zero cloud OAuth apps or plaintext passwords in JSON.
-        </p>
+    <!-- HERO: Leather Desk Blotter surrounded by Books, Espresso Mug & Fountain Pen -->
+    <section class="desk-stage">
+      <div class="container">
+        <!-- Top-Down Hardcover Reference Books (Left) -->
+        <svg class="desk-prop prop-books-hero" viewBox="0 0 220 270" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <!-- Bottom burgundy clothbound book -->
+          <g transform="translate(8 20) rotate(-6 90 110)">
+            <rect x="6" y="6" width="166" height="218" rx="7" fill="#5e1f24" stroke="#391014" stroke-width="3"/>
+            <rect x="160" y="14" width="10" height="202" rx="2" fill="#efe3c8"/>
+            <line x1="22" y1="8" x2="22" y2="222" stroke="#391014" stroke-width="2" opacity="0.6"/>
+            <rect x="36" y="34" width="110" height="162" rx="3" fill="none" stroke="#d4a44c" stroke-width="1.4" opacity="0.55"/>
+          </g>
+          <!-- Top navy linen book -->
+          <g transform="translate(26 10) rotate(5 90 110)">
+            <rect x="6" y="6" width="164" height="212" rx="7" fill="#1e3550" stroke="#101f31" stroke-width="3"/>
+            <!-- Spine crease -->
+            <rect x="8" y="8" width="20" height="208" rx="4" fill="#16293f"/>
+            <line x1="28" y1="8" x2="28" y2="216" stroke="#0c1724" stroke-width="2"/>
+            <!-- Cream page block peeking right edge -->
+            <rect x="163" y="14" width="6" height="196" rx="1" fill="#f3ead5"/>
+            <!-- Gold foil frame & embossed title -->
+            <rect x="40" y="28" width="110" height="168" rx="3" fill="none" stroke="#d9ad5b" stroke-width="1.5" opacity="0.8"/>
+            <rect x="46" y="34" width="98" height="156" rx="2" fill="none" stroke="#d9ad5b" stroke-width="0.7" opacity="0.5"/>
+            <text x="95" y="90" text-anchor="middle" fill="#ecc77c" font-family="Georgia, serif" font-size="13" font-weight="700" letter-spacing="1.2">RFC 3501</text>
+            <line x1="65" y1="102" x2="125" y2="102" stroke="#d9ad5b" stroke-width="1" opacity="0.7"/>
+            <text x="95" y="120" text-anchor="middle" fill="#e6cf9b" font-family="Georgia, serif" font-size="10" letter-spacing="0.8">IMAP · CALDAV</text>
+            <text x="95" y="135" text-anchor="middle" fill="#e6cf9b" font-family="Georgia, serif" font-size="10" letter-spacing="0.8">&amp; VCARD</text>
+            <!-- Satin bookmark ribbon peeking from bottom -->
+            <polygon points="104,216 116,216 120,250 112,240 104,250" fill="#b32d26"/>
+          </g>
+        </svg>
 
-        <div class="install-box">
-          <code>curl -fsSL https://raw.githubusercontent.com/bradwestness/folio-mcp/main/scripts/install.sh | bash</code>
-        </div>
+        <!-- Top-Down Ceramic Espresso Mug (Top Right) -->
+        <svg class="desk-prop prop-mug-hero" viewBox="0 0 180 180" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <!-- Ceramic mug handle -->
+          <path d="M138 72 C168 72 168 108 138 108" fill="none" stroke="#e9decb" stroke-width="14" stroke-linecap="round"/>
+          <path d="M138 72 C164 72 164 108 138 108" fill="none" stroke="#cbbca4" stroke-width="4" stroke-linecap="round"/>
+          <!-- Outer ceramic rim -->
+          <circle cx="82" cy="90" r="64" fill="#f3ebd9" stroke="#c8b89d" stroke-width="3"/>
+          <circle cx="82" cy="90" r="56" fill="#dfd2bc"/>
+          <!-- Dark espresso + golden crema -->
+          <circle cx="82" cy="90" r="52" fill="#2c170b"/>
+          <circle cx="82" cy="90" r="46" fill="#3e2110"/>
+          <path d="M46 78 C58 56 106 54 118 76 C104 64 62 66 46 78 Z" fill="#9c6635" opacity="0.55"/>
+          <ellipse cx="64" cy="70" rx="14" ry="7" transform="rotate(-24 64 70)" fill="#ffffff" opacity="0.14"/>
+          <circle cx="96" cy="108" r="2.5" fill="#c79458" opacity="0.6"/>
+          <circle cx="104" cy="102" r="1.6" fill="#c79458" opacity="0.55"/>
+        </svg>
 
-        <div class="cta-row">
-          <a class="btn btn-primary" href="https://github.com/bradwestness/folio-mcp/wiki/setup"><span>Setup Guide</span><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
-          <a class="btn btn-secondary" href="api/">Rust API Docs</a>
-          <a class="btn btn-secondary" href="https://github.com/bradwestness/folio-mcp">View on GitHub</a>
+        <!-- Top-Down Gold-Trimmed Fountain Pen (Bottom Right) -->
+        <svg class="desk-prop prop-fountain-pen" viewBox="0 0 260 44" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <!-- Gold nib -->
+          <polygon points="8,22 36,13 38,31" fill="#e5be6b" stroke="#8a621c" stroke-width="1.2"/>
+          <line x1="10" y1="22" x2="29" y2="22" stroke="#4d340d" stroke-width="1"/>
+          <circle cx="29" cy="22" r="2" fill="#4d340d"/>
+          <!-- Grip section -->
+          <path d="M36 14 L68 12 L68 32 L36 30 Z" fill="#181c22"/>
+          <!-- Gold band -->
+          <rect x="68" y="10" width="9" height="24" rx="1" fill="#dfb358"/>
+          <!-- Glossy resin barrel -->
+          <path d="M77 10 L236 12 C248 12 252 17 252 22 C252 27 248 32 236 32 L77 34 Z" fill="#1e293b" stroke="#0f172a" stroke-width="1.5"/>
+          <!-- Specular barrel highlight -->
+          <rect x="82" y="14" width="152" height="4" rx="2" fill="#ffffff" opacity="0.22"/>
+          <!-- Brass cap ring & clip -->
+          <rect x="196" y="11" width="6" height="22" fill="#dfb358"/>
+          <rect x="150" y="19" width="84" height="5" rx="2.5" fill="#e7c06c" stroke="#8a621c" stroke-width="0.9"/>
+        </svg>
+
+        <!-- Stitched Leather Desk Blotter -->
+        <div class="blotter">
+          <span class="blotter-corner tl" aria-hidden="true"></span>
+          <span class="blotter-corner tr" aria-hidden="true"></span>
+          <span class="blotter-corner bl" aria-hidden="true"></span>
+          <span class="blotter-corner br" aria-hidden="true"></span>
+
+          <div class="hero-logo-wrap">
+            <img class="hero-logo" src="assets/logo.png" alt="folio-mcp isometric folio logo" width="112" height="112" />
+          </div>
+
+          <div class="hero-badge-row">
+            <span>PURE RUST 2024</span>
+            <span>&middot;</span>
+            <span>STDIO &amp; STREAMABLE HTTP</span>
+            <span>&middot;</span>
+            <span>READ-ONLY BY DEFAULT</span>
+          </div>
+
+          <h1>System Mail, Calendar, Contacts &amp; Tasks for AI Agents</h1>
+          <p class="subtitle">
+            A lightweight, pure-Rust, <strong>token-blind, read-only-by-default</strong> MCP server.
+            Reuse accounts already signed into your desktop (<strong>GNOME Online Accounts</strong>,
+            optional <strong>Evolution Data Server</strong>, native <strong>macOS EventKit &amp; Contacts</strong>)
+            or connect any <strong>IMAP</strong>, <strong>CalDAV</strong>, and <strong>CardDAV</strong>
+            provider backed by your native OS keyring&mdash;over stdio or localhost <strong>Streamable HTTP</strong>.
+          </p>
+
+          <!-- Typewritten Install Slip with Metallic Paperclip -->
+          <div class="install-slip">
+            <svg class="install-slip-clip" viewBox="0 0 28 46" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <path d="M9 36V12C9 6.5 13 3 17.5 3C22 3 25 6.5 25 12V34C25 40.5 20.2 44 14.5 44C8.8 44 4 40.5 4 34V14" stroke="#9aa3ad" stroke-width="3" stroke-linecap="round"/>
+              <path d="M9 36V12C9 6.5 13 3 17.5 3C22 3 25 6.5 25 12V34C25 40.5 20.2 44 14.5 44C8.8 44 4 40.5 4 34V14" stroke="#eef2f6" stroke-width="1" stroke-linecap="round" opacity="0.7"/>
+            </svg>
+            <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/bradwestness/folio-mcp/main/scripts/install.sh | bash</code>
+            <button class="copy-btn" type="button" data-copy-target="install-cmd" aria-label="Copy install command">Copy</button>
+          </div>
+
+          <div class="cta-row">
+            <a class="btn btn-primary" href="https://github.com/bradwestness/folio-mcp/wiki/setup">
+              <span>Setup Guide</span>
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+            </a>
+            <a class="btn btn-secondary" href="api/">Rust API Docs</a>
+            <a class="btn btn-secondary" href="https://github.com/bradwestness/folio-mcp">View on GitHub</a>
+          </div>
         </div>
       </div>
     </section>
 
-    <section class="section">
-      <div class="container">
-        <h2>Why folio-mcp</h2>
-        <div class="grid">
-          <article class="card">
-            <h3>
-              <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
-              <span>Zero-Config Desktop Accounts</span>
-            </h3>
-            <p>
-              On Linux, pure-Rust <code>zbus</code> talks directly to <code>org.gnome.OnlineAccounts</code>
-              over D-Bus&mdash;discovering Google, Nextcloud, Microsoft 365, and IMAP/CalDAV accounts with
-              automatic OAuth2 token refresh and no 7-day Google Cloud testing expiry.
-            </p>
-          </article>
+    <!-- BIG DESK CALENDAR PAD: Live Month Grid + Sticky Note + Yellow #2 Pencil + Why folio-mcp -->
+    <section id="desk-calendar" class="desk-section">
+      <div class="container calendar-pad-wrap">
+        <!-- Top-Down Yellow #2 Hexagonal Pencil resting along the calendar edge -->
+        <svg class="desk-prop prop-pencil" viewBox="0 0 280 28" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <!-- Sharpened wood cone & graphite tip -->
+          <polygon points="4,14 34,4 34,24" fill="#e6c396" stroke="#a67c4e" stroke-width="1"/>
+          <polygon points="4,14 14,10.5 14,17.5" fill="#2b2b2b"/>
+          <!-- Hexagonal yellow body (3 faceted stripes) -->
+          <rect x="34" y="4" width="206" height="6.5" fill="#f7c948"/>
+          <rect x="34" y="10.5" width="206" height="7" fill="#eab308"/>
+          <rect x="34" y="17.5" width="206" height="6.5" fill="#ca8a04"/>
+          <text x="132" y="16" text-anchor="middle" fill="#6b4400" font-family="Georgia, serif" font-size="6.8" font-weight="700" letter-spacing="1.4">FOLIO NO. 2 HB</text>
+          <!-- Crimped aluminum ferrule -->
+          <rect x="240" y="4" width="18" height="20" fill="#cbd5e1" stroke="#64748b" stroke-width="0.9"/>
+          <line x1="245" y1="4" x2="245" y2="24" stroke="#64748b" stroke-width="1"/>
+          <line x1="252" y1="4" x2="252" y2="24" stroke="#64748b" stroke-width="1"/>
+          <!-- Pink rubber eraser -->
+          <path d="M258 4 L270 4 C274 4 276 8 276 14 C276 20 274 24 270 24 L258 24 Z" fill="#f08ca0" stroke="#be5a70" stroke-width="1"/>
+        </svg>
 
-          <article class="card">
-            <h3>
-              <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
-              <span>Token-Blind &amp; Read-Only</span>
-            </h3>
-            <p>
-              Credentials never leave the process or enter tool output. IMAP sessions strictly use
-              <code>EXAMINE</code> and <code>BODY.PEEK[]</code>, so agents can search and read mail
-              without ever marking messages read, moving mail, or deleting anything.
-            </p>
-          </article>
+        <div class="calendar-pad">
+          <div class="calendar-binding">
+            <span class="binding-rivet left" aria-hidden="true"></span>
+            <span class="binding-rivet right" aria-hidden="true"></span>
+            <div class="cal-title-group">
+              <h2 id="cal-month-label" class="cal-month-heading">December 2026</h2>
+              <span class="cal-tagline">Folio Executive Desk Pad</span>
+            </div>
+            <div class="cal-controls">
+              <button id="cal-prev" class="cal-btn" type="button" aria-label="Previous month">&lsaquo; Prev</button>
+              <button id="cal-today" class="cal-btn" type="button">Today</button>
+              <button id="cal-next" class="cal-btn" type="button" aria-label="Next month">Next &rsaquo;</button>
+            </div>
+          </div>
 
-          <article class="card">
-            <h3>
-              <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-              <span>Native OS Keyring Fallback</span>
-            </h3>
-            <p>
-              Configure Fastmail, iCloud, Nextcloud, Radicale, or self-hosted Dovecot in
-              <code>~/.config/folio-mcp/config.toml</code> with secrets stored safely in Linux Secret Service,
-              macOS Keychain, or Windows Credential Manager.
-            </p>
-          </article>
+          <div class="calendar-body">
+            <div class="cal-main-spread">
+              <div>
+                <div class="cal-weekdays" aria-hidden="true">
+                  <span>Sun</span>
+                  <span>Mon</span>
+                  <span>Tue</span>
+                  <span>Wed</span>
+                  <span>Thu</span>
+                  <span>Fri</span>
+                  <span>Sat</span>
+                </div>
+                <div id="cal-grid" class="cal-grid" role="grid" aria-label="Interactive monthly desk calendar">
+                  <!-- Populated live by JS; static fallback rows for no-JS visitors -->
+                  <div class="cal-cell"><span class="cal-day-num">1</span></div>
+                  <div class="cal-cell"><span class="cal-day-num">2</span><span class="cal-note-chip">GOA D-Bus</span></div>
+                  <div class="cal-cell"><span class="cal-day-num">3</span></div>
+                  <div class="cal-cell"><span class="cal-day-num">4</span></div>
+                  <div class="cal-cell"><span class="cal-day-num">5</span><span class="cal-note-chip chip-green">IMAP EXAMINE</span></div>
+                  <div class="cal-cell"><span class="cal-day-num">6</span></div>
+                  <div class="cal-cell"><span class="cal-day-num">7</span></div>
+                </div>
+              </div>
 
-          <article class="card">
-            <h3>
-              <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
-              <span>Prompt-Injection Hygiene</span>
-            </h3>
-            <p>
-              Every message body, calendar description, and contact note strips hidden HTML, scripts,
-              zero-width/bidi control characters, and enforces bounded character limits before returning
-              JSON to your agent.
-            </p>
-          </article>
+              <!-- Authentic Desk Calendar Right-Side Notes Margin + Sticky Note -->
+              <div class="cal-side-notes">
+                <div class="cal-side-heading">Desk Notes</div>
+                <aside class="sticky-note" aria-label="Safety reminder">
+                  <strong>Read-Only by Default</strong>
+                  IMAP uses <code>EXAMINE</code> + <code>BODY.PEEK[]</code> so agents never mark your mail read, move messages, or send anything unless explicitly opted in.
+                </aside>
+                <ul class="cal-side-list">
+                  <li><strong>11 read tools</strong> always ready on <code>stdio</code> or <code>127.0.0.1</code> HTTP</li>
+                  <li><strong>8 write tools</strong> hidden until unlocked per scope</li>
+                  <li><strong>Zero OpenSSL</strong> &mdash; pure Rust + <code>rustls</code></li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- Bottom Notes & Priorities Margin: Why folio-mcp -->
+            <div class="cal-pillars-band">
+              <div class="cal-pillars-head">
+                <h2>Why folio-mcp</h2>
+                <span>Desk Priorities &amp; Invariants</span>
+              </div>
+              <div class="pillars-grid">
+                <article class="pillar-note">
+                  <h3>
+                    <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+                    <span>Zero-Config Desktop Accounts</span>
+                  </h3>
+                  <p>
+                    Discovers <strong>GNOME Online Accounts</strong> over pure-Rust D-Bus (<code>zbus</code>), optional offline <strong>Evolution Data Server</strong> caches (<code>--eds</code>), and native macOS <strong>EventKit</strong> / <strong>Contacts</strong> with zero cloud OAuth apps.
+                  </p>
+                </article>
+
+                <article class="pillar-note">
+                  <h3>
+                    <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
+                    <span>Token-Blind &amp; Read-Only</span>
+                  </h3>
+                  <p>
+                    Credentials stay wrapped in redacted <code>SecretString</code> buffers and never enter tool outputs or logs. All 8 write tools remain disabled and hidden unless you explicitly opt in per scope.
+                  </p>
+                </article>
+
+                <article class="pillar-note">
+                  <h3>
+                    <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"/></svg>
+                    <span>Stdio &amp; Localhost HTTP</span>
+                  </h3>
+                  <p>
+                    Run over MCP <code>stdio</code> or start loopback <strong>Streamable HTTP</strong> (<code>folio-mcp serve --http 127.0.0.1:8787</code>) with DNS-rebinding guards and constant-time bearer auth for tailnet clients like Redstart.
+                  </p>
+                </article>
+
+                <article class="pillar-note">
+                  <h3>
+                    <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+                    <span>Prompt-Injection Hygiene</span>
+                  </h3>
+                  <p>
+                    HTML5-aware plain-text sanitization strips hidden scripts, foreign SVG/MathML payloads, invisible bidi/tag characters, and enforces strict character and frame ceilings before returning JSON.
+                  </p>
+                </article>
+              </div>
+            </div>
+          </div>
+
+          <span class="cal-leather-corner left" aria-hidden="true"></span>
+          <span class="cal-leather-corner right" aria-hidden="true"></span>
         </div>
       </div>
     </section>
 
-    <section id="tools" class="section section-alt">
+    <!-- STATIONERY SPREAD: 4 Physical Desk Objects for Mail, Calendar, Contacts & Tasks -->
+    <section id="tools" class="desk-section">
       <div class="container">
-        <h2>Unified PIM Toolset (11 Read-Only MCP Tools)</h2>
-        <p class="section-lead">
-          Combining Mail, Calendar, Contacts, and Tasks behind one MCP server lets agents resolve
-          names to email addresses via Contacts before searching your inbox and checking your schedule.
-        </p>
-        <div class="grid">
-          <article class="card">
-            <span class="pill-badge pill-badge-accent">Mail · IMAP</span>
+        <div class="desk-label-plate">
+          <h2>Unified PIM Toolset (11 Read-Only + 8 Opt-In Write Tools)</h2>
+          <p>
+            Mail, Calendar, Contacts, and Tasks live on one desk so agents can resolve names via Contacts before searching your inbox, checking recurring events, or drafting a reply.
+          </p>
+        </div>
+
+        <div class="stationery-grid">
+          <!-- 1. Airmail Envelope -->
+          <article class="desk-item item-envelope">
+            <div class="postage-stamp" aria-hidden="true">
+              <div class="stamp-inner">
+                <span>RUST</span>
+                <span>2024</span>
+                <span>IMAP</span>
+              </div>
+            </div>
+            <span class="postmark" aria-hidden="true">EXAMINE ONLY</span>
+            <span class="pill-badge pill-badge-accent">Mail &middot; IMAP &amp; SMTP</span>
             <h3>
               <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 13V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h8"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/><path d="m16 19 2 2 4-4"/></svg>
-              <span>Inbox &amp; Search</span>
+              <span>Inbox, Threads &amp; Drafts</span>
             </h3>
             <ul class="card-list">
-              <li><code>list_accounts</code> &amp; <code>list_mailboxes</code></li>
-              <li><code>search_messages</code> (Gmail <code>X-GM-RAW</code> or standard IMAP)</li>
-              <li><code>read_message</code> &amp; <code>read_thread</code></li>
+              <li><strong>Read:</strong> <code>list_accounts</code>, <code>list_mailboxes</code>, <code>search_messages</code> (Gmail <code>X-GM-RAW</code> or standard IMAP), <code>read_message</code>, <code>read_thread</code></li>
+              <li><strong>Opt-in writes:</strong> <code>create_draft</code> (<code>--allow-drafts</code>), label-safe <code>triage_message</code> (<code>--allow-triage</code>), TLS SMTP <code>send_email</code> (<code>--allow-send</code>)</li>
+              <li>Optional read-only Apple Mail.app reader (<code>--macos-mail-app</code>)</li>
             </ul>
           </article>
 
-          <article class="card">
-            <span class="pill-badge">Calendar · CalDAV</span>
+          <!-- 2. Spiral Pocket Planner -->
+          <article class="desk-item item-planner">
+            <div class="spiral-rings" aria-hidden="true">
+              <span class="spiral-ring"></span><span class="spiral-ring"></span><span class="spiral-ring"></span><span class="spiral-ring"></span><span class="spiral-ring"></span><span class="spiral-ring"></span><span class="spiral-ring"></span><span class="spiral-ring"></span><span class="spiral-ring"></span><span class="spiral-ring"></span>
+            </div>
+            <span class="pill-badge">Calendar &middot; CalDAV, EDS &amp; EventKit</span>
             <h3>
               <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
-              <span>Schedules &amp; Events</span>
+              <span>Schedules &amp; Recurrence</span>
             </h3>
             <ul class="card-list">
-              <li><code>list_calendars</code> (auto-discovers primary &amp; shared calendars)</li>
-              <li><code>list_events</code> (ISO-8601 / <code>YYYY-MM-DD</code> window queries)</li>
-              <li>Pure-Rust RFC 5545 <code>VEVENT</code> parser</li>
+              <li><strong>Read:</strong> <code>list_calendars</code> &amp; <code>list_events</code> (ISO-8601 / <code>YYYY-MM-DD</code> window queries)</li>
+              <li>Pure-Rust RFC 5545 <code>RRULE</code>, <code>EXDATE</code>, <code>RDATE</code>, and <code>RECURRENCE-ID</code> expander with DST-aware IANA timezones</li>
+              <li><strong>Opt-in writes:</strong> <code>create_event</code> &amp; <code>delete_event</code> (<code>--allow-calendar-writes</code>)</li>
             </ul>
           </article>
 
-          <article class="card">
-            <span class="pill-badge">Contacts · CardDAV</span>
+          <!-- 3. Tabbed Rolodex Index Card -->
+          <article class="desk-item item-rolodex">
+            <span class="rolodex-tab" aria-hidden="true">A &ndash; Z</span>
+            <span class="pill-badge">Contacts &middot; CardDAV, EDS &amp; Contacts</span>
             <h3>
               <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
               <span>Address Books</span>
             </h3>
             <ul class="card-list">
-              <li><code>search_contacts</code> &amp; <code>get_contact</code></li>
-              <li>Automatic RFC 6352 <code>PROPFIND</code> + <code>multiget</code> fallback for Google CardDAV</li>
-              <li>Pure-Rust vCard 3.0 / 4.0 parser</li>
+              <li><strong>Read:</strong> <code>search_contacts</code> &amp; <code>get_contact</code> across CardDAV, Linux EDS, and macOS <code>Contacts.framework</code></li>
+              <li>Pure-Rust vCard 3.0 / 4.0 parser with automatic RFC 6352 <code>PROPFIND</code> + <code>multiget</code> fallback for Google CardDAV</li>
+              <li><strong>Opt-in write:</strong> <code>create_contact</code> (<code>--allow-contact-writes</code>)</li>
             </ul>
           </article>
 
-          <article class="card">
-            <span class="pill-badge pill-badge-accent">Tasks · REST &amp; VTODO</span>
+          <!-- 4. Yellow Legal Clipboard -->
+          <article class="desk-item item-clipboard">
+            <span class="clipboard-clip" aria-hidden="true"></span>
+            <span class="pill-badge pill-badge-accent">Tasks &middot; Google Tasks, VTODO &amp; Reminders</span>
             <h3>
               <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg>
-              <span>To-Do Lists</span>
+              <span>To-Do Checklists</span>
             </h3>
             <ul class="card-list">
-              <li><code>list_task_lists</code> &amp; <code>list_tasks</code></li>
-              <li>Google Tasks REST API with GOA OAuth2</li>
-              <li>Standard CalDAV <code>VTODO</code> collections</li>
+              <li><strong>Read:</strong> <code>list_task_lists</code> &amp; <code>list_tasks</code> across Google Tasks, CalDAV <code>VTODO</code>, and macOS Reminders</li>
+              <li><strong>Opt-in writes:</strong> <code>create_task</code> &amp; <code>complete_task</code> (<code>--allow-task-writes</code>)</li>
+              <li>Convenience flag <code>--allow-safe-writes</code> enables drafts, triage, calendar, contacts, and tasks while keeping <code>send_email</code> off</li>
             </ul>
           </article>
         </div>
       </div>
     </section>
 
-    <section id="platforms" class="section">
+    <!-- OPEN HARDCOVER LEDGER: Cross-Platform Support & Stdio / Streamable HTTP Config -->
+    <section id="platforms" class="desk-section">
       <div class="container">
-        <h2>Cross-Platform Support</h2>
-        <p class="section-lead">
-          Pure Rust with <code>rustls</code> (zero OpenSSL, zero Node, zero C desktop library build dependencies),
-          tested continuously in GitHub Actions across Linux, macOS, and Windows.
-        </p>
-        <div class="compare-table-wrap">
-          <table class="compare-table">
-            <thead>
-              <tr>
-                <th>Platform</th>
-                <th class="col-highlight">Auto-Discovery</th>
-                <th>Manual Accounts + Keyring</th>
-                <th>CI Verified</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row">Linux (GNOME)</th>
-                <td class="col-highlight">GNOME Online Accounts over D-Bus (<code>zbus</code>) &mdash; Mail, Calendar, Contacts, Tasks</td>
-                <td>IMAP / CalDAV / CardDAV + Secret Service (<code>oo7</code> / gnome-keyring)</td>
-                <td>Ubuntu CI + live GOA verified</td>
-              </tr>
-              <tr>
-                <th scope="row">macOS</th>
-                <td class="col-highlight">Planned: <code>EventKit</code> + <code>Contacts.framework</code> + Mail.app</td>
-                <td>IMAP / CalDAV / CardDAV + native macOS Keychain</td>
-                <td>macOS CI + native Keychain smoke test</td>
-              </tr>
-              <tr>
-                <th scope="row">Windows</th>
-                <td class="col-highlight">Planned: Classic Outlook COM adapter</td>
-                <td>IMAP / CalDAV / CardDAV + Windows Credential Manager</td>
-                <td>Windows CI + native CredMan smoke test</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <!-- Small leather-bound pocket book peeking at left -->
+        <svg class="desk-prop prop-book-ledger" viewBox="0 0 180 220" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect x="10" y="10" width="150" height="196" rx="8" fill="#2c4a3e" stroke="#162921" stroke-width="3"/>
+          <rect x="12" y="12" width="16" height="192" rx="4" fill="#1e352c"/>
+          <rect x="152" y="18" width="6" height="180" rx="1" fill="#f1e6cf"/>
+          <rect x="134" y="10" width="8" height="196" fill="#111827" opacity="0.72"/>
+          <rect x="42" y="42" width="80" height="44" rx="2" fill="#f3ead8" stroke="#c8b796" stroke-width="1"/>
+          <line x1="52" y1="58" x2="112" y2="58" stroke="#8a7962" stroke-width="1.5"/>
+          <line x1="52" y1="70" x2="100" y2="70" stroke="#8a7962" stroke-width="1.5"/>
+        </svg>
 
-        <div class="code-stack">
-          <pre class="code-block"><code><span class="tok-cm">// Add to ~/.gemini/config/mcp_config.json, Claude, Codex, or Redstart</span>
+        <!-- Click Ballpoint Pen resting near ledger bottom-right -->
+        <svg class="desk-prop prop-ballpoint" viewBox="0 0 250 32" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <!-- Click plunger -->
+          <rect x="234" y="11" width="12" height="10" rx="3" fill="#cbd5e1" stroke="#64748b" stroke-width="1"/>
+          <!-- Barrel -->
+          <rect x="34" y="8" width="202" height="16" rx="6" fill="#8f2d24" stroke="#541712" stroke-width="1.4"/>
+          <rect x="42" y="11" width="184" height="3" rx="1.5" fill="#ffffff" opacity="0.22"/>
+          <!-- Metal clip -->
+          <rect x="172" y="13" width="54" height="4" rx="2" fill="#e2e8f0" stroke="#64748b" stroke-width="0.8"/>
+          <!-- Chrome nose cone & ball tip -->
+          <polygon points="8,16 34,9 34,23" fill="#dbe3ec" stroke="#64748b" stroke-width="1"/>
+          <circle cx="7" cy="16" r="2.2" fill="#334155"/>
+        </svg>
+
+        <div class="ledger-cover">
+          <div class="ledger-pages">
+            <div class="ledger-header">
+              <h2>Cross-Platform Support &amp; Transport Setup</h2>
+              <p>Pure Rust with <code>rustls</code> (zero OpenSSL, zero Node, zero C desktop build deps), tested in CI across Linux, macOS, and Windows.</p>
+            </div>
+
+            <div class="compare-table-wrap">
+              <table class="compare-table">
+                <thead>
+                  <tr>
+                    <th>Platform</th>
+                    <th class="col-highlight">Native Auto-Discovery</th>
+                    <th>Manual Accounts + Keyring</th>
+                    <th>CI Verified</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Linux</th>
+                    <td class="col-highlight">GNOME Online Accounts over D-Bus (<code>zbus</code>) + optional offline Evolution Data Server (<code>--eds</code>)</td>
+                    <td>IMAP / SMTP / CalDAV / CardDAV + Secret Service (<code>oo7</code> / gnome-keyring)</td>
+                    <td>Ubuntu CI + live GOA &amp; EDS verified</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">macOS</th>
+                    <td class="col-highlight">Native <code>EventKit</code> (Calendar &amp; Reminders) + <code>Contacts.framework</code> + optional Mail.app (<code>--macos-mail-app</code>)</td>
+                    <td>IMAP / SMTP / CalDAV / CardDAV + native macOS Keychain</td>
+                    <td>macOS CI + native Keychain smoke test</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Windows</th>
+                    <td class="col-highlight">Universal open-protocol core (Classic Outlook COM adapter next on roadmap)</td>
+                    <td>IMAP / SMTP / CalDAV / CardDAV + Windows Credential Manager</td>
+                    <td>Windows CI + native CredMan smoke test</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Interactive Stdio vs Streamable HTTP Config Tabs -->
+            <div class="config-tabs-bar">
+              <div class="config-tabs" role="tablist" aria-label="MCP transport configuration examples">
+                <button class="config-tab is-active" type="button" role="tab" aria-selected="true" data-tab="stdio">Stdio (Default)</button>
+                <button class="config-tab" type="button" role="tab" aria-selected="false" data-tab="http">Streamable HTTP (127.0.0.1)</button>
+              </div>
+              <button id="copy-active-config" class="copy-btn" type="button">Copy Snippet</button>
+            </div>
+
+            <div id="panel-stdio" class="config-panel is-active" role="tabpanel">
+              <pre class="code-block"><code id="code-stdio"><span class="tok-cm">// Add to ~/.gemini/config/mcp_config.json, Claude, Codex, or OpenCode</span>
 {
   <span class="tok-str">"mcpServers"</span>: {
     <span class="tok-str">"folio"</span>: {
@@ -275,25 +506,43 @@
     }
   }
 }</code></pre>
+            </div>
+
+            <div id="panel-http" class="config-panel" role="tabpanel">
+              <pre class="code-block"><code id="code-http"><span class="tok-cm"># Start loopback Streamable HTTP MCP with bearer auth (for Redstart / tailscale serve)</span>
+<span class="tok-kw">export</span> FOLIO_MCP_HTTP_TOKEN=<span class="tok-str">"$(openssl rand -hex 32)"</span>
+folio-mcp serve --http 127.0.0.1:8787
+
+<span class="tok-cm"># Health probe &amp; MCP endpoint:</span>
+<span class="tok-cm">#   GET  http://127.0.0.1:8787/healthz</span>
+<span class="tok-cm">#   POST http://127.0.0.1:8787/mcp  (Authorization: Bearer $FOLIO_MCP_HTTP_TOKEN)</span></code></pre>
+            </div>
+          </div>
+          <span class="ledger-ribbon" aria-hidden="true"></span>
         </div>
       </div>
     </section>
   </main>
 
   <footer class="footer">
-    <div class="container footer-inner">
-      <span>MIT Licensed &middot; Built in Rust 2024 &middot; by <a href="https://westness.cc">Brad Westness</a></span>
-      <span>
-        <a href="api/">API Docs</a> &middot;
-        <a href="https://github.com/bradwestness/folio-mcp/wiki">Wiki</a> &middot;
-        <a href="https://github.com/bradwestness/folio-mcp/blob/main/CHANGELOG.md">Changelog</a> &middot;
-        <a href="https://github.com/bradwestness/folio-mcp">GitHub</a>
-      </span>
+    <div class="container">
+      <div class="brass-plaque">
+        <span class="plaque-screw left" aria-hidden="true"></span>
+        <span class="plaque-screw right" aria-hidden="true"></span>
+        <span>MIT Licensed &middot; Built in Rust 2024 &middot; by <a href="https://westness.cc">Brad Westness</a></span>
+        <span>
+          <a href="api/">API Docs</a> &middot;
+          <a href="https://github.com/bradwestness/folio-mcp/wiki">Wiki</a> &middot;
+          <a href="https://github.com/bradwestness/folio-mcp/blob/main/CHANGELOG.md">Changelog</a> &middot;
+          <a href="https://github.com/bradwestness/folio-mcp">GitHub</a>
+        </span>
+      </div>
     </div>
   </footer>
 
   <script>
     (function () {
+      /* 1. Theme toggle (Daylight Study vs Late-Night Desk Lamp) */
       var THEME_KEY = "theme";
       var root = document.documentElement;
       var btn = document.getElementById("theme-toggle");
@@ -325,6 +574,157 @@
             root.removeAttribute("data-theme");
             save(null);
           }
+        });
+      }
+
+      /* 2. Interactive Oversized Monthly Desk Calendar Pad */
+      var monthNames = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+      ];
+      var deskAnnotations = {
+        3:  { text: "GOA D-Bus sync", cls: "" },
+        7:  { text: "IMAP EXAMINE", cls: "chip-green" },
+        11: { text: "RFC 5545 RRULE", cls: "" },
+        16: { text: "127.0.0.1 /mcp", cls: "chip-red" },
+        21: { text: "OS Keyring only", cls: "chip-green" },
+        26: { text: "Zero secrets", cls: "chip-red" }
+      };
+
+      var today = new Date();
+      var viewYear = today.getFullYear();
+      var viewMonth = today.getMonth();
+      var gridEl = document.getElementById("cal-grid");
+      var labelEl = document.getElementById("cal-month-label");
+
+      function renderCalendar(year, month) {
+        if (!gridEl || !labelEl) return;
+        labelEl.textContent = monthNames[month] + " " + year;
+
+        var firstDay = new Date(year, month, 1).getDay();
+        var daysInMonth = new Date(year, month + 1, 0).getDate();
+        var daysInPrev = new Date(year, month, 0).getDate();
+        var totalCells = Math.ceil((firstDay + daysInMonth) / 7) * 7;
+
+        while (gridEl.firstChild) {
+          gridEl.removeChild(gridEl.firstChild);
+        }
+
+        for (var i = 0; i < totalCells; i++) {
+          var cell = document.createElement("div");
+          cell.className = "cal-cell";
+          cell.setAttribute("role", "gridcell");
+
+          var numSpan = document.createElement("span");
+          numSpan.className = "cal-day-num";
+
+          if (i < firstDay) {
+            cell.classList.add("is-other-month");
+            numSpan.textContent = String(daysInPrev - firstDay + i + 1);
+            cell.appendChild(numSpan);
+          } else if (i >= firstDay + daysInMonth) {
+            cell.classList.add("is-other-month");
+            numSpan.textContent = String(i - firstDay - daysInMonth + 1);
+            cell.appendChild(numSpan);
+          } else {
+            var dayNum = i - firstDay + 1;
+            numSpan.textContent = String(dayNum);
+            cell.appendChild(numSpan);
+
+            if (year === today.getFullYear() && month === today.getMonth() && dayNum === today.getDate()) {
+              cell.classList.add("is-today");
+              cell.setAttribute("aria-current", "date");
+            }
+
+            if (deskAnnotations[dayNum]) {
+              var note = document.createElement("span");
+              note.className = "cal-note-chip" + (deskAnnotations[dayNum].cls ? " " + deskAnnotations[dayNum].cls : "");
+              note.textContent = deskAnnotations[dayNum].text;
+              cell.appendChild(note);
+            }
+          }
+          gridEl.appendChild(cell);
+        }
+      }
+
+      renderCalendar(viewYear, viewMonth);
+
+      var prevBtn = document.getElementById("cal-prev");
+      var nextBtn = document.getElementById("cal-next");
+      var todayBtn = document.getElementById("cal-today");
+      if (prevBtn) {
+        prevBtn.addEventListener("click", function () {
+          viewMonth -= 1;
+          if (viewMonth < 0) { viewMonth = 11; viewYear -= 1; }
+          renderCalendar(viewYear, viewMonth);
+        });
+      }
+      if (nextBtn) {
+        nextBtn.addEventListener("click", function () {
+          viewMonth += 1;
+          if (viewMonth > 11) { viewMonth = 0; viewYear += 1; }
+          renderCalendar(viewYear, viewMonth);
+        });
+      }
+      if (todayBtn) {
+        todayBtn.addEventListener("click", function () {
+          viewYear = today.getFullYear();
+          viewMonth = today.getMonth();
+          renderCalendar(viewYear, viewMonth);
+        });
+      }
+
+      /* 3. Stdio vs Streamable HTTP Config Tabs */
+      var tabs = document.querySelectorAll(".config-tab");
+      var activeTab = "stdio";
+      tabs.forEach(function (tab) {
+        tab.addEventListener("click", function () {
+          var target = tab.getAttribute("data-tab");
+          if (!target) return;
+          activeTab = target;
+          tabs.forEach(function (t) {
+            var active = t.getAttribute("data-tab") === target;
+            t.classList.toggle("is-active", active);
+            t.setAttribute("aria-selected", active ? "true" : "false");
+          });
+          document.querySelectorAll(".config-panel").forEach(function (panel) {
+            panel.classList.toggle("is-active", panel.id === "panel-" + target);
+          });
+        });
+      });
+
+      /* 4. Copy-to-clipboard buttons */
+      function flashCopied(button, originalText) {
+        button.textContent = "Copied!";
+        button.classList.add("copied");
+        setTimeout(function () {
+          button.textContent = originalText;
+          button.classList.remove("copied");
+        }, 1600);
+      }
+
+      function copyText(text, button) {
+        var orig = button.getAttribute("data-orig-label") || button.textContent;
+        button.setAttribute("data-orig-label", orig);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            flashCopied(button, orig);
+          }).catch(function () {});
+        }
+      }
+
+      document.querySelectorAll("[data-copy-target]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          var el = document.getElementById(b.getAttribute("data-copy-target"));
+          if (el) copyText(el.textContent.trim(), b);
+        });
+      });
+
+      var copyConfigBtn = document.getElementById("copy-active-config");
+      if (copyConfigBtn) {
+        copyConfigBtn.addEventListener("click", function () {
+          var codeEl = document.getElementById("code-" + activeTab);
+          if (codeEl) copyText(codeEl.textContent.trim(), copyConfigBtn);
         });
       }
     })();

@@ -380,6 +380,7 @@ fn fastmail_manager(writes: WritesConfig) -> AccountManager {
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },
+        http: folio_mcp::config::HttpConfig::default(),
         accounts: vec![ManualAccountConfig {
             id: "fastmail".into(),
             name: "Fastmail".into(),

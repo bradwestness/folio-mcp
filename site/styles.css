@@ -1,71 +1,254 @@
+/* ==========================================================================
+   folio-mcp — Top-Down Skeuomorphic Writer's Desk Theme
+   Light mode: Sunlit Walnut Study Desk
+   Dark mode:  Late-Night Mahogany Desk under a Warm Brass Architect Lamp
+   ========================================================================== */
+
 :root,
 [data-theme="dark"] {
-  --bg: #0d1117;
-  --bg-alt: #161b22;
-  --surface: #161b22;
-  --border: #30363d;
-  --text: #e6edf3;
-  --muted: #8b949e;
-  --accent: #f59e0b;
-  --accent-hover: #fbbf24;
-  --accent-secondary: #38bdf8;
-  --code-bg: #21262d;
-  --tok-kw: #ff7b72;
-  --tok-ty: #79c0ff;
-  --tok-fn: #d2a8ff;
-  --tok-str: #a5d6ff;
-  --tok-num: #79c0ff;
-  --tok-cm: #8b949e;
+  --desk-wood-base: #2a1c14;
+  --desk-wood-mid: #342318;
+  --desk-wood-dark: #1d130d;
+  --desk-wood-grain: rgba(14, 7, 3, 0.28);
+  --desk-wood-sheen: rgba(255, 198, 122, 0.08);
+  --lamp-glow: radial-gradient(
+    ellipse 72% 48% at 68% 12%,
+    rgba(255, 192, 98, 0.22) 0%,
+    rgba(245, 158, 11, 0.08) 42%,
+    rgba(10, 6, 4, 0.42) 100%
+  );
+
+  --rail-bg: linear-gradient(180deg, #3c281c 0%, #271911 100%);
+  --rail-border: #5a3f2b;
+  --rail-text: #f3e5d0;
+  --rail-muted: #c8b298;
+  --brass: #d4a44c;
+  --brass-light: #f0ca78;
+  --brass-dark: #8b6220;
+
+  --blotter-bg: #1d2d25;
+  --blotter-edge: #131f19;
+  --blotter-stitch: rgba(224, 184, 110, 0.45);
+  --blotter-text: #f3ece0;
+  --blotter-muted: #c2cfc5;
+
+  --paper: #f3ead8;
+  --paper-alt: #ebe0ca;
+  --paper-line: rgba(96, 125, 155, 0.24);
+  --paper-margin: rgba(196, 77, 77, 0.42);
+  --paper-ink: #231c15;
+  --paper-muted: #5b4d3f;
+  --paper-border: #cbbca0;
+
+  --legal-bg: #f6e7a1;
+  --legal-alt: #efe091;
+  --legal-line: rgba(112, 138, 178, 0.34);
+
+  --sticky-bg: #f7e177;
+  --sticky-edge: #e2c74f;
+  --sticky-ink: #352910;
+
+  --leather-corner: #2c1e16;
+  --leather-corner-hi: #483224;
+
+  --ledger-cover: #3e211b;
+  --ledger-cover-edge: #26120e;
+
+  --code-bg: #241e18;
+  --code-border: #4a3b2c;
+  --code-text: #efe5d4;
+  --inline-code-bg: rgba(45, 32, 18, 0.11);
+  --inline-code-ink: #5a2d0c;
+  --blotter-code-bg: rgba(0, 0, 0, 0.32);
+
+  --accent: #c2551f;
+  --accent-hover: #a64313;
+  --accent-bright: #f59e0b;
+  --ink-red: #b83227;
+  --ink-blue: #1e4e79;
+  --ink-green: #226646;
+
+  --shadow-soft: 0 6px 14px rgba(0, 0, 0, 0.38), 0 2px 4px rgba(0, 0, 0, 0.32);
+  --shadow-deep: 0 18px 36px rgba(0, 0, 0, 0.56), 0 5px 12px rgba(0, 0, 0, 0.42);
+  --shadow-prop: drop-shadow(0 12px 14px rgba(0, 0, 0, 0.55));
+
+  --tok-str: #f3c882;
+  --tok-cm: #9e8e79;
+  --tok-kw: #ff8e72;
 }
 
 [data-theme="light"] {
-  --bg: #ffffff;
-  --bg-alt: #f6f8fa;
-  --surface: #ffffff;
-  --border: #d0d7de;
-  --text: #1f2328;
-  --muted: #59636e;
-  --accent: #d97706;
-  --accent-hover: #b45309;
-  --accent-secondary: #0284c7;
-  --code-bg: #eff1f3;
-  --tok-kw: #cf222e;
-  --tok-ty: #0550ae;
-  --tok-fn: #8250df;
-  --tok-str: #0a3069;
-  --tok-num: #0550ae;
-  --tok-cm: #6e7781;
+  --desk-wood-base: #9a6c45;
+  --desk-wood-mid: #aa794f;
+  --desk-wood-dark: #7d5331;
+  --desk-wood-grain: rgba(68, 38, 15, 0.16);
+  --desk-wood-sheen: rgba(255, 244, 224, 0.14);
+  --lamp-glow: linear-gradient(
+    130deg,
+    rgba(255, 248, 228, 0.34) 0%,
+    rgba(255, 241, 212, 0.1) 36%,
+    rgba(52, 29, 10, 0.16) 100%
+  );
+
+  --rail-bg: linear-gradient(180deg, #5e3d25 0%, #462c19 100%);
+  --rail-border: #8a623c;
+  --rail-text: #fbf4e6;
+  --rail-muted: #dfd0bc;
+  --brass: #d4a44c;
+  --brass-light: #f4d284;
+  --brass-dark: #8c621d;
+
+  --blotter-bg: #1e3b2f;
+  --blotter-edge: #152b22;
+  --blotter-stitch: rgba(235, 198, 126, 0.55);
+  --blotter-text: #f9f5ec;
+  --blotter-muted: #cde0d5;
+
+  --paper: #fcf8ee;
+  --paper-alt: #f4ede0;
+  --paper-line: rgba(96, 134, 174, 0.22);
+  --paper-margin: rgba(204, 72, 72, 0.42);
+  --paper-ink: #221c16;
+  --paper-muted: #55493d;
+  --paper-border: #d5c8b0;
+
+  --legal-bg: #fdf1b2;
+  --legal-alt: #f6e79a;
+  --legal-line: rgba(96, 130, 178, 0.34);
+
+  --sticky-bg: #ffeb85;
+  --sticky-edge: #e8cf58;
+  --sticky-ink: #34280e;
+
+  --leather-corner: #3a2417;
+  --leather-corner-hi: #593926;
+
+  --ledger-cover: #5b2820;
+  --ledger-cover-edge: #3e1913;
+
+  --code-bg: #26201a;
+  --code-border: #4d3e30;
+  --code-text: #f4ead9;
+  --inline-code-bg: rgba(84, 52, 22, 0.1);
+  --inline-code-ink: #6b2e0c;
+  --blotter-code-bg: rgba(0, 0, 0, 0.28);
+
+  --accent: #b84a14;
+  --accent-hover: #96390c;
+  --accent-bright: #f59e0b;
+  --ink-red: #b92c22;
+  --ink-blue: #184e77;
+  --ink-green: #1e6b47;
+
+  --shadow-soft: 0 5px 12px rgba(45, 24, 8, 0.24), 0 2px 4px rgba(45, 24, 8, 0.18);
+  --shadow-deep: 0 18px 34px rgba(45, 24, 8, 0.34), 0 5px 12px rgba(45, 24, 8, 0.22);
+  --shadow-prop: drop-shadow(0 10px 12px rgba(45, 24, 8, 0.36));
+
+  --tok-str: #f3c882;
+  --tok-cm: #a3937e;
+  --tok-kw: #ff8e72;
 }
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
-    --bg: #ffffff;
-    --bg-alt: #f6f8fa;
-    --surface: #ffffff;
-    --border: #d0d7de;
-    --text: #1f2328;
-    --muted: #59636e;
-    --accent: #d97706;
-    --accent-hover: #b45309;
-    --accent-secondary: #0284c7;
-    --code-bg: #eff1f3;
-    --tok-kw: #cf222e;
-    --tok-ty: #0550ae;
-    --tok-fn: #8250df;
-    --tok-str: #0a3069;
-    --tok-num: #0550ae;
-    --tok-cm: #6e7781;
+    --desk-wood-base: #9a6c45;
+    --desk-wood-mid: #aa794f;
+    --desk-wood-dark: #7d5331;
+    --desk-wood-grain: rgba(68, 38, 15, 0.16);
+    --desk-wood-sheen: rgba(255, 244, 224, 0.14);
+    --lamp-glow: linear-gradient(
+      130deg,
+      rgba(255, 248, 228, 0.34) 0%,
+      rgba(255, 241, 212, 0.1) 36%,
+      rgba(52, 29, 10, 0.16) 100%
+    );
+    --rail-bg: linear-gradient(180deg, #5e3d25 0%, #462c19 100%);
+    --rail-border: #8a623c;
+    --rail-text: #fbf4e6;
+    --rail-muted: #dfd0bc;
+    --blotter-bg: #1e3b2f;
+    --blotter-edge: #152b22;
+    --blotter-stitch: rgba(235, 198, 126, 0.55);
+    --blotter-text: #f9f5ec;
+    --blotter-muted: #cde0d5;
+    --paper: #fcf8ee;
+    --paper-alt: #f4ede0;
+    --paper-line: rgba(96, 134, 174, 0.22);
+    --paper-margin: rgba(204, 72, 72, 0.42);
+    --paper-ink: #221c16;
+    --paper-muted: #55493d;
+    --paper-border: #d5c8b0;
+    --legal-bg: #fdf1b2;
+    --legal-alt: #f6e79a;
+    --legal-line: rgba(96, 130, 178, 0.34);
+    --sticky-bg: #ffeb85;
+    --sticky-edge: #e8cf58;
+    --sticky-ink: #34280e;
+    --leather-corner: #3a2417;
+    --leather-corner-hi: #593926;
+    --ledger-cover: #5b2820;
+    --ledger-cover-edge: #3e1913;
+    --code-bg: #26201a;
+    --code-border: #4d3e30;
+    --code-text: #f4ead9;
+    --inline-code-bg: rgba(84, 52, 22, 0.1);
+    --inline-code-ink: #6b2e0c;
+    --blotter-code-bg: rgba(0, 0, 0, 0.28);
+    --accent: #b84a14;
+    --accent-hover: #96390c;
+    --ink-red: #b92c22;
+    --ink-blue: #184e77;
+    --ink-green: #1e6b47;
+    --shadow-soft: 0 5px 12px rgba(45, 24, 8, 0.24), 0 2px 4px rgba(45, 24, 8, 0.18);
+    --shadow-deep: 0 18px 34px rgba(45, 24, 8, 0.34), 0 5px 12px rgba(45, 24, 8, 0.22);
+    --shadow-prop: drop-shadow(0 10px 12px rgba(45, 24, 8, 0.36));
   }
 }
 
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
 
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  background: var(--bg);
-  color: var(--text);
+  color: var(--paper-ink);
   line-height: 1.6;
+  min-height: 100vh;
+  overflow-x: hidden;
+  /* Layered top-down horizontal wooden desk planks + grain + directional lamp/sun glow */
+  background-color: var(--desk-wood-base);
+  background-image:
+    var(--lamp-glow),
+    repeating-linear-gradient(
+      180deg,
+      transparent 0px,
+      transparent 168px,
+      rgba(0, 0, 0, 0.16) 169px,
+      rgba(255, 255, 255, 0.05) 170px,
+      transparent 171px
+    ),
+    repeating-linear-gradient(
+      1deg,
+      var(--desk-wood-grain) 0px,
+      transparent 2px,
+      transparent 9px,
+      var(--desk-wood-sheen) 11px,
+      transparent 15px
+    ),
+    repeating-linear-gradient(
+      -1deg,
+      transparent 0px,
+      var(--desk-wood-grain) 1px,
+      transparent 4px,
+      transparent 17px
+    ),
+    linear-gradient(180deg, var(--desk-wood-mid) 0%, var(--desk-wood-base) 50%, var(--desk-wood-dark) 100%);
+  background-attachment: fixed, scroll, scroll, scroll, scroll;
 }
 
 a {
@@ -79,18 +262,49 @@ a:hover {
   text-decoration-color: var(--accent-hover);
 }
 
-.container {
-  max-width: 1080px;
-  margin: 0 auto;
-  padding: 0 24px;
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  background: var(--inline-code-bg);
+  color: var(--inline-code-ink);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.88em;
 }
 
+.container {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 24px;
+  position: relative;
+}
+
+/* ==========================================================================
+   Wooden Desk Rail + Brass Ruler Topbar
+   ========================================================================== */
+
 .topbar {
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: 30;
+  background: var(--rail-bg);
+  border-bottom: 3px solid var(--brass);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+}
+
+/* Subtle ruler tick marks along bottom brass edge */
+.topbar::after {
+  content: "";
+  display: block;
+  height: 5px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(45, 25, 5, 0.55) 0px,
+      rgba(45, 25, 5, 0.55) 1px,
+      transparent 1px,
+      transparent 8px
+    ),
+    linear-gradient(180deg, var(--brass-light), var(--brass-dark));
 }
 
 .topbar-inner {
@@ -98,7 +312,7 @@ a:hover {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  min-height: 56px;
+  min-height: 54px;
   padding-top: 8px;
   padding-bottom: 8px;
   gap: 8px 20px;
@@ -108,10 +322,21 @@ a:hover {
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  font-family: Georgia, "Times New Roman", serif;
   font-weight: 700;
-  font-size: 1.05rem;
-  color: var(--text);
+  font-size: 1.12rem;
+  letter-spacing: 0.01em;
+  color: var(--rail-text);
   text-decoration: none;
+}
+
+.brand img {
+  border-radius: 6px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.brand:hover {
+  color: var(--brass-light);
 }
 
 .nav {
@@ -122,90 +347,311 @@ a:hover {
 }
 
 .nav a {
-  color: var(--muted);
+  color: var(--rail-muted);
   text-decoration: none;
-  font-size: 0.95rem;
+  font-size: 0.92rem;
   font-weight: 500;
 }
 
-.nav a:hover { color: var(--text); }
+.nav a:hover {
+  color: var(--brass-light);
+}
 
+/* Brass desk-lamp theme toggle */
 .theme-toggle {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 32px;
+  gap: 6px;
   height: 32px;
-  padding: 0;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text);
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--brass);
+  background: linear-gradient(180deg, #4b3522 0%, #2c1e12 100%);
+  color: var(--brass-light);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   cursor: pointer;
-  line-height: 1;
+  box-shadow: inset 0 1px 0 rgba(255, 232, 172, 0.25), 0 2px 5px rgba(0, 0, 0, 0.35);
+  transition: transform 0.14s ease, border-color 0.14s ease;
 }
 
-.theme-toggle:hover { border-color: var(--muted); }
-.theme-toggle .icon-sun { display: block; }
-.theme-toggle .icon-moon { display: none; }
-[data-theme="light"] .theme-toggle .icon-sun { display: none; }
-[data-theme="light"] .theme-toggle .icon-moon { display: block; }
+.theme-toggle:hover {
+  border-color: var(--brass-light);
+  transform: translateY(-1px);
+}
+
+.theme-toggle .icon-sun,
+.theme-toggle .label-day { display: inline-flex; }
+.theme-toggle .icon-moon,
+.theme-toggle .label-night { display: none; }
+[data-theme="light"] .theme-toggle .icon-sun,
+[data-theme="light"] .theme-toggle .label-day { display: none; }
+[data-theme="light"] .theme-toggle .icon-moon,
+[data-theme="light"] .theme-toggle .label-night { display: inline-flex; }
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme]) .theme-toggle .icon-sun { display: none; }
-  :root:not([data-theme]) .theme-toggle .icon-moon { display: block; }
+  :root:not([data-theme]) .theme-toggle .icon-sun,
+  :root:not([data-theme]) .theme-toggle .label-day { display: none; }
+  :root:not([data-theme]) .theme-toggle .icon-moon,
+  :root:not([data-theme]) .theme-toggle .label-night { display: inline-flex; }
 }
 
-.hero {
-  padding: 72px 0 56px;
+/* ==========================================================================
+   Decorative Top-Down Desk Props (Books, Mug, Pens, Pencil)
+   ========================================================================== */
+
+.desk-stage {
+  position: relative;
+  padding: 44px 0 36px;
+}
+
+.desk-prop {
+  position: absolute;
+  pointer-events: none;
+  filter: var(--shadow-prop);
+  z-index: 2;
+  transition: transform 0.25s ease;
+}
+
+.prop-books-hero {
+  top: 22px;
+  left: -135px;
+  width: 210px;
+  transform: rotate(-7deg);
+}
+
+.prop-mug-hero {
+  top: 18px;
+  right: -120px;
+  width: 158px;
+  transform: rotate(10deg);
+}
+
+.prop-fountain-pen {
+  bottom: 24px;
+  right: -95px;
+  width: 215px;
+  transform: rotate(-28deg);
+}
+
+.prop-pencil {
+  top: 175px;
+  left: -136px;
+  width: 230px;
+  transform: rotate(-85deg);
+}
+
+.prop-ballpoint {
+  bottom: -24px;
+  right: 12px;
+  width: 210px;
+  transform: rotate(-6deg);
+}
+
+.prop-book-ledger {
+  bottom: 30px;
+  left: -136px;
+  width: 175px;
+  transform: rotate(9deg);
+}
+
+@media (max-width: 1320px) {
+  .prop-books-hero { left: -175px; opacity: 0.92; }
+  .prop-mug-hero { right: -155px; opacity: 0.92; }
+  .prop-fountain-pen { right: -150px; opacity: 0.92; }
+  .prop-pencil { left: -165px; opacity: 0.9; }
+  .prop-book-ledger { left: -170px; opacity: 0.9; }
+}
+
+@media (max-width: 1020px) {
+  .prop-books-hero,
+  .prop-mug-hero,
+  .prop-fountain-pen,
+  .prop-pencil,
+  .prop-book-ledger {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   Hero — Stitched Leather Desk Blotter Pad
+   ========================================================================== */
+
+.blotter {
+  position: relative;
+  z-index: 3;
+  max-width: 940px;
+  margin: 0 auto;
+  padding: 38px 36px 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border-radius: 16px;
+  background:
+    radial-gradient(circle at 22% 18%, rgba(255, 255, 255, 0.06), transparent 55%),
+    repeating-radial-gradient(
+      circle at 0 0,
+      rgba(0, 0, 0, 0.04) 0px,
+      rgba(0, 0, 0, 0.04) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    linear-gradient(155deg, color-mix(in srgb, var(--blotter-bg) 92%, #ffffff 8%), var(--blotter-bg) 55%, var(--blotter-edge) 100%);
+  border: 2px solid color-mix(in srgb, var(--brass) 45%, var(--blotter-edge));
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.1),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.45),
+    var(--shadow-deep);
   text-align: center;
-  border-bottom: 1px solid var(--border);
+  color: var(--blotter-text);
 }
 
-.hero-inner {
-  max-width: 780px;
+/* Saddle stitching around inner perimeter of blotter */
+.blotter::before {
+  content: "";
+  position: absolute;
+  inset: 10px;
+  border-radius: 10px;
+  border: 1.5px dashed var(--blotter-stitch);
+  pointer-events: none;
+}
+
+/* Decorative gold-tooled corner accents */
+.blotter-corner {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-color: var(--brass);
+  border-style: solid;
+  opacity: 0.7;
+  pointer-events: none;
+}
+.blotter-corner.tl { top: 16px; left: 16px; border-width: 2px 0 0 2px; border-radius: 3px 0 0 0; }
+.blotter-corner.tr { top: 16px; right: 16px; border-width: 2px 2px 0 0; border-radius: 0 3px 0 0; }
+.blotter-corner.bl { bottom: 16px; left: 16px; border-width: 0 0 2px 2px; border-radius: 0 0 0 3px; }
+.blotter-corner.br { bottom: 16px; right: 16px; border-width: 0 2px 2px 0; border-radius: 0 0 3px 0; }
+
+.hero-badge-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(212, 164, 76, 0.42);
+  color: var(--brass-light);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.hero-logo-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  margin-bottom: 14px;
+  border-radius: 22px;
+  background: radial-gradient(circle, rgba(255, 240, 200, 0.14), rgba(0, 0, 0, 0.25));
+  border: 1px solid rgba(212, 164, 76, 0.35);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.15), 0 8px 18px rgba(0, 0, 0, 0.4);
 }
 
 .hero-logo {
-  margin-bottom: 18px;
+  display: block;
 }
 
-.hero h1 {
-  font-size: clamp(2rem, 4vw, 2.8rem);
+.blotter h1 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(1.85rem, 3.8vw, 2.7rem);
   line-height: 1.15;
   margin: 0 0 14px;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.015em;
+  color: var(--blotter-text);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
 .subtitle {
-  font-size: 1.1rem;
-  color: var(--muted);
-  margin: 0 auto 28px;
+  font-size: 1.04rem;
+  color: var(--blotter-muted);
+  margin: 0 auto 26px;
+  max-width: 720px;
 }
 
-.install-box {
-  display: inline-block;
-  background: var(--code-bg);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 12px 20px;
-  margin-bottom: 24px;
-  font-size: 0.96rem;
+.subtitle strong {
+  color: var(--blotter-text);
+}
+
+.blotter code {
+  background: var(--blotter-code-bg);
+  color: var(--brass-light);
+}
+
+/* Typewritten paper slip clipped onto the leather blotter */
+.install-slip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
   max-width: 100%;
-  overflow-x: auto;
-}
-
-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  background: var(--code-bg);
-  padding: 2px 6px;
+  background: var(--paper);
+  color: var(--paper-ink);
+  border: 1px solid var(--paper-border);
   border-radius: 5px;
-  font-size: 0.9em;
+  padding: 13px 16px 13px 20px;
+  margin: 4px auto 26px;
+  box-shadow: var(--shadow-soft);
+  transform: rotate(-0.5deg);
 }
 
-.install-box code,
-.code-block code {
+.install-slip-clip {
+  position: absolute;
+  top: -15px;
+  left: 14px;
+  width: 24px;
+  height: 36px;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35));
+}
+
+.install-slip code {
   background: transparent;
+  color: var(--paper-ink);
+  font-size: 0.79rem;
   padding: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.copy-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 4px;
+  border: 1px solid var(--paper-border);
+  background: linear-gradient(180deg, #fffdf7 0%, #e7dcc5 100%);
+  color: var(--paper-ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.copy-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.copy-btn.copied {
+  border-color: var(--ink-green);
+  color: var(--ink-green);
 }
 
 .cta-row {
@@ -219,77 +665,412 @@ code {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 10px 18px;
+  gap: 7px;
+  padding: 10px 19px;
   border-radius: 8px;
-  font-weight: 600;
+  font-weight: 700;
   text-decoration: none;
-  font-size: 0.95rem;
+  font-size: 0.94rem;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+
+.btn:hover {
+  transform: translateY(-1px);
 }
 
 .btn-primary {
-  background: var(--accent);
-  color: #111418;
+  background: linear-gradient(180deg, var(--brass-light) 0%, var(--brass) 100%);
+  color: #1f1407;
+  border: 1px solid #f7dfa3;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
 .btn-primary:hover {
-  background: var(--accent-hover);
-  color: #111418;
+  color: #1f1407;
+  filter: brightness(1.06);
 }
 
 .btn-secondary {
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
+  background: rgba(255, 248, 232, 0.1);
+  color: var(--blotter-text);
+  border: 1px solid rgba(212, 164, 76, 0.48);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.25);
 }
 
 .btn-secondary:hover {
-  border-color: var(--accent);
-  color: var(--text);
+  background: rgba(255, 248, 232, 0.18);
+  border-color: var(--brass-light);
+  color: var(--blotter-text);
 }
 
-.section {
-  padding: 56px 0;
-  scroll-margin-top: 64px;
+/* ==========================================================================
+   Section Spacing on the Desk
+   ========================================================================== */
+
+.desk-section {
+  position: relative;
+  padding: 36px 0;
+  scroll-margin-top: 72px;
 }
 
-.section-alt {
-  background: var(--bg-alt);
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
+/* ==========================================================================
+   Big Oversized Paper Desk Calendar Pad (#desk-calendar)
+   ========================================================================== */
+
+.calendar-pad-wrap {
+  position: relative;
+  z-index: 3;
 }
 
-.section h2 {
-  font-size: 1.6rem;
-  margin: 0 0 24px;
+.calendar-pad {
+  position: relative;
+  background: var(--paper);
+  color: var(--paper-ink);
+  border-radius: 8px 8px 12px 12px;
+  border: 1px solid var(--paper-border);
+  /* Stacked paper-pad bottom/right thickness + desk drop shadow */
+  box-shadow:
+    0 3px 0 #ded2ba,
+    0 6px 0 #cfc1a6,
+    0 9px 0 #bfb092,
+    0 12px 0 #ae9f80,
+    var(--shadow-deep);
+  overflow: visible;
 }
 
-.section-lead {
-  color: var(--muted);
-  margin: -12px 0 22px;
-  font-size: 0.98rem;
-  max-width: 740px;
+/* Top leather/linen tear-off header binding bar */
+.calendar-binding {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 28px 18px;
+  background: linear-gradient(180deg, var(--leather-corner-hi) 0%, var(--leather-corner) 100%);
+  color: #f7ebd4;
+  border-radius: 7px 7px 0 0;
+  border-bottom: 3px dotted rgba(248, 236, 210, 0.35);
 }
 
-.grid {
+/* Left & right brass rivets on the calendar binding bar */
+.binding-rivet {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, var(--brass-light), var(--brass-dark));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.binding-rivet.left { left: 11px; }
+.binding-rivet.right { right: 11px; }
+
+.cal-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding-left: 8px;
+}
+
+.cal-month-heading {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(1.35rem, 2.5vw, 1.85rem);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin: 0;
+  color: #faf0dc;
+}
+
+.cal-tagline {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+  color: var(--brass-light);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.cal-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 8px;
+}
+
+.cal-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 5px;
+  border: 1px solid rgba(212, 164, 76, 0.5);
+  background: rgba(255, 245, 224, 0.08);
+  color: #f8ecd5;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cal-btn:hover {
+  background: rgba(212, 164, 76, 0.22);
+  border-color: var(--brass-light);
+}
+
+.calendar-body {
+  padding: 20px 26px 28px;
+  position: relative;
+}
+
+.cal-weekdays {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(7, 1fr);
+  border-top: 2px solid var(--paper-ink);
+  border-bottom: 1.5px solid var(--paper-ink);
+  background: var(--paper-alt);
 }
 
-.card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 20px;
+.cal-weekdays span {
+  text-align: center;
+  padding: 6px 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--paper-muted);
 }
 
-.card h3 {
-  margin: 0 0 8px;
-  font-size: 1.08rem;
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  border-left: 1px solid var(--paper-border);
+  border-bottom: 1px solid var(--paper-border);
+}
+
+.cal-cell {
+  min-height: 68px;
+  padding: 6px 7px;
+  border-right: 1px solid var(--paper-border);
+  border-top: 1px solid var(--paper-border);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: var(--paper);
+}
+
+.cal-cell.is-other-month {
+  background: color-mix(in srgb, var(--paper-alt) 65%, transparent);
+  opacity: 0.5;
+}
+
+.cal-day-num {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--paper-ink);
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+}
+
+/* Hand-drawn red ink circle on today's date */
+.cal-cell.is-today .cal-day-num {
+  color: var(--ink-red);
+  border: 2px solid var(--ink-red);
+  border-radius: 52% 48% 55% 45% / 47% 54% 46% 53%;
+  transform: rotate(-6deg);
+  font-weight: 800;
+}
+
+.cal-note-chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.67rem;
+  line-height: 1.25;
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: rgba(30, 78, 121, 0.11);
+  color: var(--ink-blue);
+  border-left: 2px solid var(--ink-blue);
+  margin-top: 4px;
+}
+
+.cal-note-chip.chip-red {
+  background: rgba(184, 50, 39, 0.11);
+  color: var(--ink-red);
+  border-left-color: var(--ink-red);
+}
+
+.cal-note-chip.chip-green {
+  background: rgba(34, 102, 70, 0.11);
+  color: var(--ink-green);
+  border-left-color: var(--ink-green);
+}
+
+.cal-main-spread {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 236px;
+  gap: 20px;
+  align-items: start;
+}
+
+.cal-side-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px 14px 16px;
+  border-left: 1.5px solid var(--paper-border);
+  background:
+    repeating-linear-gradient(
+      180deg,
+      transparent 0px,
+      transparent 25px,
+      var(--paper-line) 26px
+    ),
+    color-mix(in srgb, var(--paper-alt) 55%, var(--paper));
+  border-radius: 4px;
+  min-height: 100%;
+}
+
+.cal-side-heading {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--paper-muted);
+  border-bottom: 1.5px solid var(--paper-ink);
+  padding-bottom: 5px;
+}
+
+.cal-side-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 0.81rem;
+  color: var(--paper-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cal-side-list strong {
+  color: var(--paper-ink);
+}
+
+/* Sticky note pinned inside the calendar side notes column (never covers dates!) */
+.sticky-note {
+  position: relative;
+  width: 100%;
+  padding: 13px 14px 14px;
+  background: linear-gradient(160deg, var(--sticky-bg) 0%, var(--sticky-edge) 100%);
+  color: var(--sticky-ink);
+  border-radius: 2px 2px 14px 2px;
+  box-shadow: 0 7px 14px rgba(0, 0, 0, 0.22);
+  transform: rotate(1.8deg);
+  font-size: 0.81rem;
+  line-height: 1.42;
+  margin-top: 4px;
+}
+
+@media (max-width: 920px) {
+  .cal-main-spread {
+    grid-template-columns: 1fr;
+  }
+
+  .cal-side-notes {
+    border-left: none;
+    border-top: 1.5px solid var(--paper-border);
+  }
+}
+
+.sticky-note::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%) rotate(-2deg);
+  width: 58px;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.44);
+  border: 1px solid rgba(180, 165, 130, 0.35);
+}
+
+.sticky-note strong {
+  display: block;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 0.88rem;
+  margin-bottom: 3px;
+  color: var(--ink-red);
+}
+
+.sticky-note code {
+  background: rgba(52, 40, 14, 0.12);
+  color: var(--sticky-ink);
+  padding: 0 4px;
+}
+
+/* Bottom "Why folio-mcp" Notes Margin inside the Big Desk Calendar */
+.cal-pillars-band {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 2px solid var(--paper-ink);
+}
+
+.cal-pillars-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.cal-pillars-head h2 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.35rem;
+  margin: 0;
+  color: var(--paper-ink);
+}
+
+.cal-pillars-head span {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+  color: var(--paper-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.pillars-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px;
+}
+
+.pillar-note {
+  background: var(--paper-alt);
+  border: 1px solid var(--paper-border);
+  border-radius: 6px;
+  padding: 14px 16px;
+}
+
+.pillar-note h3 {
+  margin: 0 0 6px;
+  font-size: 0.98rem;
+  color: var(--paper-ink);
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.pillar-note p {
+  margin: 0;
+  font-size: 0.89rem;
+  color: var(--paper-muted);
 }
 
 .card-icon {
@@ -297,67 +1078,411 @@ code {
   flex-shrink: 0;
 }
 
-.card p {
+/* Classic triangular stitched leather bottom corner pockets on the desk calendar */
+.cal-leather-corner {
+  position: absolute;
+  bottom: -2px;
+  width: 56px;
+  height: 56px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.cal-leather-corner.left {
+  left: -2px;
+  background: linear-gradient(45deg, var(--leather-corner) 50%, transparent 50.5%);
+  border-radius: 0 0 0 11px;
+  filter: drop-shadow(2px -2px 2px rgba(0, 0, 0, 0.25));
+}
+
+.cal-leather-corner.right {
+  right: -2px;
+  background: linear-gradient(315deg, var(--leather-corner) 50%, transparent 50.5%);
+  border-radius: 0 0 11px 0;
+  filter: drop-shadow(-2px -2px 2px rgba(0, 0, 0, 0.25));
+}
+
+/* ==========================================================================
+   Section Header Plaque (Brass Label Plate on Wood Desk)
+   ========================================================================== */
+
+.desk-label-plate {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 22px;
+  padding: 12px 20px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(35, 22, 14, 0.82), rgba(22, 13, 8, 0.88));
+  border: 1px solid rgba(212, 164, 76, 0.45);
+  box-shadow: var(--shadow-soft);
+  color: #f8eedc;
+}
+
+.desk-label-plate h2 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.48rem;
   margin: 0;
-  color: var(--muted);
-  font-size: 0.95rem;
+  color: var(--brass-light);
+}
+
+.desk-label-plate p {
+  margin: 0;
+  font-size: 0.93rem;
+  color: #dfd0ba;
+  max-width: 740px;
+}
+
+/* ==========================================================================
+   Stationery Spread (#tools) — Envelope, Spiral Planner, Index Card, Clipboard
+   ========================================================================== */
+
+.stationery-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+  align-items: stretch;
+}
+
+@media (max-width: 820px) {
+  .stationery-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.desk-item {
+  position: relative;
+  padding: 24px 24px 22px;
+  box-shadow: var(--shadow-deep);
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
+  color: var(--paper-ink);
+}
+
+.desk-item:hover {
+  transform: rotate(0deg) translateY(-4px) !important;
+}
+
+.desk-item h3 {
+  font-family: Georgia, "Times New Roman", serif;
+  margin: 6px 0 10px;
+  font-size: 1.15rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--paper-ink);
 }
 
 .pill-badge {
   display: inline-block;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.78rem;
-  font-weight: 600;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent-secondary) 16%, transparent);
-  color: var(--accent-secondary);
-  border: 1px solid color-mix(in srgb, var(--accent-secondary) 35%, transparent);
-  margin-bottom: 10px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: rgba(30, 78, 121, 0.12);
+  color: var(--ink-blue);
+  border: 1px solid rgba(30, 78, 121, 0.3);
 }
 
 .pill-badge-accent {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: rgba(184, 74, 20, 0.12);
   color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  border-color: rgba(184, 74, 20, 0.32);
 }
 
 .card-list {
-  margin: 12px 0 0;
+  margin: 10px 0 0;
   padding-left: 18px;
-  color: var(--muted);
-  font-size: 0.93rem;
+  color: var(--paper-muted);
+  font-size: 0.91rem;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
+}
+
+/* 1. Mail — Airmail Envelope */
+.item-envelope {
+  background: var(--paper);
+  border-radius: 6px;
+  transform: rotate(-0.9deg);
+  padding: 28px 26px 24px;
+  border: 6px solid transparent;
+  background-image:
+    linear-gradient(var(--paper), var(--paper)),
+    repeating-linear-gradient(
+      -45deg,
+      #c23b32 0px,
+      #c23b32 10px,
+      #f8f3e6 10px,
+      #f8f3e6 18px,
+      #25548a 18px,
+      #25548a 28px,
+      #f8f3e6 28px,
+      #f8f3e6 36px
+    );
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+}
+
+.postage-stamp {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  width: 58px;
+  height: 66px;
+  background: #f5efe0;
+  border: 2px dashed #b4a386;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--ink-blue);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.56rem;
+  font-weight: 700;
+  line-height: 1.2;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+
+.postage-stamp .stamp-inner {
+  width: 100%;
+  height: 100%;
+  border: 1px solid rgba(30, 78, 121, 0.45);
+  background: rgba(30, 78, 121, 0.08);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.postmark {
+  position: absolute;
+  top: 24px;
+  right: 64px;
+  padding: 3px 7px;
+  border: 1.5px solid rgba(184, 50, 39, 0.55);
+  border-radius: 999px;
+  color: rgba(184, 50, 39, 0.72);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  transform: rotate(-11deg);
+  pointer-events: none;
+}
+
+/* 2. Calendar — Spiral-Bound Pocket Planner */
+.item-planner {
+  background:
+    repeating-linear-gradient(
+      180deg,
+      transparent 0px,
+      transparent 27px,
+      var(--paper-line) 28px
+    ),
+    var(--paper);
+  border-radius: 4px 4px 10px 10px;
+  border: 1px solid var(--paper-border);
+  padding-top: 34px;
+  transform: rotate(0.8deg);
+}
+
+.spiral-rings {
+  position: absolute;
+  top: -11px;
+  left: 18px;
+  right: 18px;
+  height: 24px;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.spiral-ring {
+  width: 12px;
+  height: 24px;
+  border-radius: 6px;
+  border: 3px solid #6b7280;
+  background: linear-gradient(90deg, #9ca3af, #374151);
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.35);
+}
+
+/* 3. Contacts — Tabbed Rolodex Index Card */
+.item-rolodex {
+  background:
+    linear-gradient(180deg, transparent 48px, var(--paper-margin) 48px, var(--paper-margin) 50px, transparent 50px),
+    repeating-linear-gradient(
+      180deg,
+      transparent 0px,
+      transparent 25px,
+      var(--paper-line) 26px
+    ),
+    var(--paper);
+  background-position: 0 0, 0 50px, 0 0;
+  border-radius: 6px;
+  border: 1px solid var(--paper-border);
+  transform: rotate(0.7deg);
+  margin-top: 14px;
+}
+
+.rolodex-tab {
+  position: absolute;
+  top: -22px;
+  left: 22px;
+  padding: 3px 16px 2px;
+  background: var(--paper-alt);
+  border: 1px solid var(--paper-border);
+  border-bottom: none;
+  border-radius: 7px 7px 0 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ink-blue);
+}
+
+/* 4. Tasks — Yellow Legal Pad on Clipboard */
+.item-clipboard {
+  background:
+    linear-gradient(90deg, transparent 36px, var(--paper-margin) 36px, var(--paper-margin) 38px, transparent 38px),
+    repeating-linear-gradient(
+      180deg,
+      transparent 0px,
+      transparent 26px,
+      var(--legal-line) 27px
+    ),
+    var(--legal-bg);
+  border-radius: 5px;
+  border: 1px solid #d4bf65;
+  padding: 34px 24px 22px 50px;
+  transform: rotate(-0.8deg);
+  margin-top: 14px;
+}
+
+.clipboard-clip {
+  position: absolute;
+  top: -16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 96px;
+  height: 26px;
+  border-radius: 6px 6px 4px 4px;
+  background: linear-gradient(180deg, #d7dce2 0%, #8f98a3 55%, #666f7a 100%);
+  border: 1px solid #4c535c;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.clipboard-clip::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 34px;
+  height: 11px;
+  border-radius: 8px 8px 0 0;
+  border: 3px solid #9aa2ad;
+  border-bottom: none;
+}
+
+/* ==========================================================================
+   Open Hardcover Field Ledger (#platforms)
+   ========================================================================== */
+
+.ledger-cover {
+  position: relative;
+  z-index: 3;
+  padding: 10px;
+  border-radius: 14px;
+  background: linear-gradient(160deg, var(--ledger-cover) 0%, var(--ledger-cover-edge) 100%);
+  border: 1px solid rgba(212, 164, 76, 0.38);
+  box-shadow: var(--shadow-deep);
+}
+
+.ledger-ribbon {
+  position: absolute;
+  bottom: -24px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 18px;
+  height: 36px;
+  background: linear-gradient(180deg, #a62626 0%, #7f1b1b 100%);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.45);
+  z-index: 4;
+}
+
+.ledger-pages {
+  background: var(--paper);
+  color: var(--paper-ink);
+  border-radius: 8px;
+  border: 1px solid var(--paper-border);
+  padding: 28px 30px 30px;
+  position: relative;
+  box-shadow:
+    inset 0 0 24px rgba(104, 78, 42, 0.14),
+    0 2px 0 #d9ccb2,
+    0 4px 0 #c6b697;
+}
+
+.ledger-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 18px;
+  padding-bottom: 14px;
+  margin-bottom: 18px;
+  border-bottom: 2px solid var(--paper-ink);
+}
+
+.ledger-header h2 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.5rem;
+  margin: 0;
+  color: var(--paper-ink);
+}
+
+.ledger-header p {
+  margin: 0;
+  color: var(--paper-muted);
+  font-size: 0.93rem;
 }
 
 .compare-table-wrap {
   overflow-x: auto;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  margin-bottom: 20px;
+  border: 1px solid var(--paper-border);
+  border-radius: 6px;
+  background: var(--paper);
+  margin-bottom: 24px;
 }
 
 .compare-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.9rem;
+  font-size: 0.89rem;
   text-align: left;
 }
 
 .compare-table th,
 .compare-table td {
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--border);
+  padding: 11px 13px;
+  border-bottom: 1px solid var(--paper-border);
   vertical-align: top;
 }
 
 .compare-table thead th {
-  background: var(--code-bg);
-  color: var(--text);
-  font-weight: 600;
+  background: var(--paper-alt);
+  color: var(--paper-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
   white-space: nowrap;
 }
 
@@ -371,52 +1496,208 @@ code {
 }
 
 .compare-table tbody th {
-  color: var(--text);
-  font-weight: 600;
+  color: var(--paper-ink);
+  font-weight: 700;
   white-space: nowrap;
 }
 
 .compare-table tbody td {
-  color: var(--muted);
+  color: var(--paper-muted);
 }
 
 .compare-table tbody td.col-highlight {
-  color: var(--text);
+  color: var(--paper-ink);
+}
+
+/* Config Tabs inside Ledger */
+.config-tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.config-tabs {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.config-tab {
+  padding: 7px 14px;
+  border-radius: 6px 6px 0 0;
+  border: 1px solid var(--paper-border);
+  background: var(--paper-alt);
+  color: var(--paper-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.config-tab.is-active {
+  background: var(--code-bg);
+  color: var(--brass-light);
+  border-color: var(--code-border);
+}
+
+.config-panel {
+  display: none;
+}
+
+.config-panel.is-active {
+  display: block;
 }
 
 .code-block {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 20px;
+  background: var(--code-bg);
+  color: var(--code-text);
+  border: 1px solid var(--code-border);
+  border-radius: 8px;
+  padding: 18px 20px;
   overflow-x: auto;
-  font-size: 0.9rem;
+  font-size: 0.87rem;
   line-height: 1.55;
   margin: 0;
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
-.code-stack {
-  display: grid;
-  gap: 18px;
+.code-block code {
+  background: transparent;
+  color: inherit;
+  padding: 0;
 }
+
+.tok-str { color: var(--tok-str); }
+.tok-cm { color: var(--tok-cm); }
+.tok-kw { color: var(--tok-kw); }
+
+/* ==========================================================================
+   Engraved Brass Nameplate Footer
+   ========================================================================== */
 
 .footer {
-  border-top: 1px solid var(--border);
-  padding: 24px 0;
-  color: var(--muted);
-  font-size: 0.9rem;
+  padding: 36px 0 44px;
 }
 
-.footer a {
-  color: var(--muted);
-  text-decoration: none;
-}
-
-.footer a:hover { color: var(--text); }
-
-.footer-inner {
+.brass-plaque {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 12px 20px;
+  padding: 14px 38px;
+  border-radius: 8px;
+  background: linear-gradient(
+    180deg,
+    var(--brass-light) 0%,
+    var(--brass) 45%,
+    var(--brass-dark) 100%
+  );
+  border: 1px solid #f7dfa3;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -2px 4px rgba(62, 39, 8, 0.45),
+    var(--shadow-soft);
+  color: #241606;
+  font-size: 0.89rem;
+  font-weight: 600;
+}
+
+.brass-plaque a {
+  color: #241606;
+  text-decoration: underline;
+  text-decoration-color: rgba(36, 22, 6, 0.45);
+}
+
+.brass-plaque a:hover {
+  color: #000000;
+  text-decoration-color: #000000;
+}
+
+.plaque-screw {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #f6e0a2, #7a5419);
+  border: 1px solid rgba(46, 28, 6, 0.65);
+}
+
+.plaque-screw::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  right: 2px;
+  height: 1.5px;
+  background: rgba(36, 22, 6, 0.72);
+  transform: translateY(-50%) rotate(35deg);
+}
+
+.plaque-screw.left { left: 13px; }
+.plaque-screw.right { right: 13px; }
+
+/* ==========================================================================
+   Responsive & Reduced-Motion Refinements
+   ========================================================================== */
+
+@media (max-width: 720px) {
+  .blotter {
+    padding: 28px 20px 26px;
+  }
+
+  .calendar-binding {
+    padding: 14px 22px;
+  }
+
+  .calendar-body {
+    padding: 14px 12px 20px;
+  }
+
+  .cal-cell {
+    min-height: 52px;
+    padding: 4px;
+  }
+
+  .cal-note-chip {
+    font-size: 0.6rem;
+    padding: 1px 3px;
+  }
+
+  .sticky-note {
+    position: static;
+    width: auto;
+    margin: 0 0 14px;
+    transform: rotate(-0.6deg);
+  }
+
+  .ledger-pages {
+    padding: 20px 16px 22px;
+  }
+
+  .install-slip {
+    display: flex;
+    width: 100%;
+  }
+
+  .brass-plaque {
+    padding: 14px 32px;
+    justify-content: center;
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .desk-item,
+  .btn,
+  .theme-toggle,
+  .desk-prop {
+    transition: none;
+  }
 }

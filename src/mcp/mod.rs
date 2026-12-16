@@ -1,6 +1,10 @@
 //! Stdio JSON-RPC 2.0 MCP server (`initialize`, `ping`, `tools/list`, `tools/call`).
 
 mod args;
+pub mod http;
+mod http_config;
+mod http_handler;
+mod http_security;
 mod response;
 pub mod tools;
 mod write_schemas;
@@ -21,9 +25,9 @@ use crate::mcp::tools::{dispatch_tool, tool_definitions};
 use crate::sanitize::sanitize_single_line;
 
 const PROTOCOL_VERSION: &str = "2025-03-26";
-const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2025-03-26", "2024-11-05"];
-const SERVER_NAME: &str = "folio-mcp";
-const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(crate) const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2025-03-26", "2024-11-05"];
+pub(crate) const SERVER_NAME: &str = "folio-mcp";
+pub(crate) const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Maximum allowed byte length for a single incoming MCP JSON-RPC stdio line (1 MiB).
 pub const MAX_MCP_LINE_BYTES: usize = 1024 * 1024;
 /// Maximum allowed byte length for a single outbound MCP JSON-RPC stdio line including `\n` (1 MiB).
