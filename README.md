@@ -26,6 +26,7 @@ Instead of setting up fragile cloud OAuth apps or pasting plaintext email passwo
 - **Unified PIM toolset (11 read-only tools + 8 opt-in write tools):**
   - Read-only (always enabled): `list_accounts`, `list_mailboxes`, `search_messages`, `read_message`, `read_thread`, `list_calendars`, `list_events`, `search_contacts`, `get_contact`, `list_task_lists`, `list_tasks`
   - Opt-in writes (disabled by default; enable selectively via `--allow-drafts`, `--allow-triage`, `--allow-calendar-writes`, `--allow-contact-writes`, `--allow-task-writes`, `--allow-safe-writes`, or `--allow-send`): `create_draft`, `triage_message`, `create_event`, `delete_event`, `create_contact`, `create_task`, `complete_task`, `send_email`
+- **Stdio & localhost Streamable HTTP transports:** Run over MCP `stdio` (default) or start loopback Streamable HTTP (`folio-mcp serve --http 127.0.0.1:8787`) with DNS-rebinding protection and optional constant-time Bearer auth for sharing one host's accounts with trusted tailnet MCP clients (such as Redstart or `tailscale serve`).
 - **Safety-first by design:**
   - Opens IMAP mailboxes strictly with `EXAMINE` (read-only—never marks messages read or deletes mail).
   - Strictly token-blind: OAuth tokens and passwords never enter tool outputs, stdout, or logs.
@@ -60,6 +61,10 @@ folio-mcp accounts
 
 # Run the MCP stdio server (add --eds on Linux or --macos-mail-app on macOS for local cache readers)
 folio-mcp serve
+
+# Or run the optional localhost Streamable HTTP MCP server (strictly loopback-only)
+export FOLIO_MCP_HTTP_TOKEN="$(openssl rand -hex 32)"
+folio-mcp serve --http 127.0.0.1:8787
 ```
 
 ### MCP Client Configuration

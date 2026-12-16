@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{FolioError, Result};
+pub use crate::mcp::http::HttpConfig;
 
 /// Maximum accepted `config.toml` file size (1 MiB) to prevent unbounded allocations.
 const MAX_CONFIG_BYTES: usize = 1024 * 1024;
@@ -32,6 +33,9 @@ pub struct AppConfig {
     /// Discovery toggles and account filters.
     #[serde(default)]
     pub discovery: DiscoveryConfig,
+    /// Optional localhost Streamable HTTP MCP transport settings (`[http]`).
+    #[serde(default)]
+    pub http: HttpConfig,
     /// Optional manually configured accounts (works on any OS without GOA).
     #[serde(default)]
     pub accounts: Vec<ManualAccountConfig>,

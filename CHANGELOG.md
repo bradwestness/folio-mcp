@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-16
+
+### Added
+- **Localhost Streamable HTTP MCP Transport (`127.0.0.1`):**
+  - Optional Streamable HTTP server mode (`folio-mcp serve --http [127.0.0.1:8787]`, `--http-path`, `--http-token-file`, `--http-allow-host`, and `[http]` section in `config.toml`) built directly on `hyper` HTTP/1.1 with zero new transitive crates (`src/mcp/{http,http_config,http_handler,http_security}.rs`).
+  - Strictly enforces loopback-only binding (`127.0.0.1`, `::1`, or `localhost`; rejects `0.0.0.0` and non-loopback IPs) and serves `POST /mcp` (JSON-RPC 2.0 requests, bounded batches, `202 Accepted` for notifications, `405 Method Not Allowed` with `Allow: POST` for `GET`/`DELETE`) alongside a read-only `GET`/`HEAD /healthz` probe.
+  - Hardened against browser CSRF, DNS rebinding, and resource exhaustion: rejects requests carrying an `Origin` header (`403`), enforces single loopback or explicitly allowlisted `Host` headers (`403`), verifies optional `Authorization: Bearer` tokens (`--http-token-file`, `FOLIO_MCP_HTTP_TOKEN`, or `[http].token_file` — never inline TOML or CLI argv) in constant time via SHA-256 + `subtle::ConstantTimeEq`, validates `Content-Type: application/json`, `Accept`, and `MCP-Protocol-Version`, caps concurrent connections (64), request/response frames (1 MiB), header/body/request durations, and idle keep-alive sockets, and shuts down gracefully on `Ctrl-C`/`SIGTERM`.
+  - Offline integration & security test suite (`tests/http_mcp.rs`) covering MCP lifecycle, batches, keep-alive, bearer auth, DNS rebinding, chunked oversized bodies, and config validation.
+
+### Changed
+- **Project site (`site/`):** Redesigned `https://folio-mcp.westness.cc` with a top-down skeuomorphic writer's desk theme featuring an interactive oversized monthly desk calendar pad, stitched leather desk blotter, top-down books/coffee mug/pens/pencil, stationery-styled PIM tool cards (airmail envelope, spiral planner, Rolodex index card, yellow legal clipboard), open hardcover ledger with Stdio & Streamable HTTP config tabs, and sunlit-study / late-night desk-lamp theme toggle.
+
 ## [0.5.1] - 2026-12-09
 
 ### Changed

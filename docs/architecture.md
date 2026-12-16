@@ -15,7 +15,7 @@
 | `src/tasks/` | Unified Tasks client routing Google GOA accounts to the Google Tasks REST API and other accounts to CalDAV `VTODO`. |
 | `src/webdav.rs` | Shared `reqwest` (rustls) DAV transport and `quick-xml` `<multistatus>` parser. |
 | `src/sanitize.rs` | `SecretString` redaction wrapper, HTML-to-plain-text stripping, invisible-char removal, and bounded truncation. |
-| `src/mcp/` | Stdio JSON-RPC 2.0 MCP transport (`serve_io`) and 11-tool schema/dispatch layer. |
+| `src/mcp/` | Stdio (`serve_io`) and localhost Streamable HTTP (`http.rs`, `http_config.rs`, `http_handler.rs`, `http_security.rs`) JSON-RPC 2.0 MCP transports plus the 11 read-only + 8 opt-in write tool schema/dispatch layer. |
 
 ## Why Pure-Rust Open Protocols?
 

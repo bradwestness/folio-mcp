@@ -4,6 +4,7 @@
 
 use std::io::{self, Read};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
@@ -12,6 +13,7 @@ use tracing_subscriber::EnvFilter;
 use folio_mcp::accounts::AccountManager;
 use folio_mcp::config::{WritesConfig, load_config};
 use folio_mcp::keyring_store;
+use folio_mcp::mcp::http::{HTTP_TOKEN_ENV, HttpServerConfig, serve_http};
 use folio_mcp::mcp::serve_stdio;
 use folio_mcp::sanitize::SecretString;
 
@@ -78,10 +80,28 @@ impl ServeWriteFlags {
     }
 }
 
+#[derive(Debug, Default, Args)]
+struct ServeArgs {
+    #[command(flatten)]
+    writes: ServeWriteFlags,
+    /// Serve Streamable HTTP MCP on a loopback address instead of stdio (defaults to `[http].bind` or `127.0.0.1:8787`).
+    #[arg(long, value_name = "ADDR", num_args = 0..=1, default_missing_value = "")]
+    http: Option<String>,
+    /// Streamable HTTP MCP endpoint path (defaults to `[http].path` or `/mcp`).
+    #[arg(long, value_name = "PATH")]
+    http_path: Option<String>,
+    /// Optional path to a file containing a shared HTTP Bearer token (never pass secrets on the CLI).
+    #[arg(long, value_name = "FILE")]
+    http_token_file: Option<PathBuf>,
+    /// Additional allowed HTTP `Host` header hostname (repeatable; loopback hosts are always allowed).
+    #[arg(long = "http-allow-host", value_name = "HOST")]
+    http_allow_hosts: Vec<String>,
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Run the MCP stdio JSON-RPC 2.0 server (default when no subcommand is given).
-    Serve(ServeWriteFlags),
+    /// Run the MCP server over stdio (default) or localhost Streamable HTTP (`--http`).
+    Serve(ServeArgs),
     /// Print discovered accounts and enabled capabilities as JSON (never prints secrets).
     Accounts,
     /// Check OS account broker readiness and print a diagnostic summary.
@@ -138,14 +158,44 @@ async fn main() -> Result<()> {
 
     match cli
         .command
-        .unwrap_or_else(|| Command::Serve(ServeWriteFlags::default()))
+        .unwrap_or_else(|| Command::Serve(ServeArgs::default()))
     {
-        Command::Serve(flags) => {
-            flags.apply_to(&mut cfg.writes);
-            let manager = AccountManager::new(cfg);
-            serve_stdio(&manager)
-                .await
-                .context("MCP stdio server error")?;
+        Command::Serve(args) => {
+            args.writes.apply_to(&mut cfg.writes);
+            if let Some(bind_arg) = args.http {
+                let bind_override = (!bind_arg.trim().is_empty()).then_some(bind_arg.as_str());
+                let env_token = match std::env::var(HTTP_TOKEN_ENV) {
+                    Ok(val) => Some(val),
+                    Err(std::env::VarError::NotPresent) => None,
+                    Err(std::env::VarError::NotUnicode(_)) => {
+                        bail!("{HTTP_TOKEN_ENV} is set but contains non-UTF-8 bytes");
+                    }
+                };
+                let http_cfg = HttpServerConfig::from_config(
+                    &cfg.http,
+                    bind_override,
+                    args.http_path.as_deref(),
+                    args.http_token_file.as_deref(),
+                    env_token.as_deref(),
+                    &args.http_allow_hosts,
+                )
+                .context("invalid Streamable HTTP MCP configuration")?;
+                let manager = Arc::new(AccountManager::new(cfg));
+                serve_http(manager, http_cfg)
+                    .await
+                    .context("MCP Streamable HTTP server error")?;
+            } else {
+                if args.http_path.is_some()
+                    || args.http_token_file.is_some()
+                    || !args.http_allow_hosts.is_empty()
+                {
+                    bail!("--http-path, --http-token-file, and --http-allow-host require --http");
+                }
+                let manager = AccountManager::new(cfg);
+                serve_stdio(&manager)
+                    .await
+                    .context("MCP stdio server error")?;
+            }
         }
         Command::Accounts => {
             let manager = AccountManager::new(cfg);
@@ -294,5 +344,34 @@ mod tests {
         assert!(read_secret_from_reader(&b"line1\rline2"[..]).is_err());
         assert!(read_secret_from_reader(&b"pass\0word"[..]).is_err());
         assert!(read_secret_from_reader(&[0xff, 0xfe][..]).is_err());
+    }
+
+    #[test]
+    fn cli_parses_serve_http_flags() {
+        let default_http = Cli::try_parse_from(["folio-mcp", "serve", "--http"]).expect("parse");
+        match default_http.command {
+            Some(Command::Serve(args)) => assert_eq!(args.http.as_deref(), Some("")),
+            other => panic!("unexpected command: {other:?}"),
+        }
+
+        let custom_http = Cli::try_parse_from([
+            "folio-mcp",
+            "serve",
+            "--http",
+            "127.0.0.1:9191",
+            "--http-path",
+            "/folio",
+            "--http-allow-host",
+            "box.tailnet.ts.net",
+        ])
+        .expect("parse custom http");
+        match custom_http.command {
+            Some(Command::Serve(args)) => {
+                assert_eq!(args.http.as_deref(), Some("127.0.0.1:9191"));
+                assert_eq!(args.http_path.as_deref(), Some("/folio"));
+                assert_eq!(args.http_allow_hosts, vec!["box.tailnet.ts.net"]);
+            }
+            other => panic!("unexpected command: {other:?}"),
+        }
     }
 }

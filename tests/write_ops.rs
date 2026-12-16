@@ -86,6 +86,7 @@ fn base_config(writes: WritesConfig) -> AppConfig {
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },
+        http: folio_mcp::config::HttpConfig::default(),
         accounts: Vec::new(),
     }
 }
