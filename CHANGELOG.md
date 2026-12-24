@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
 ### Added
 - **KDE Plasma Account Auto-Discovery (`KAccounts` + `Akonadi`, `[discovery] kde_accounts = true`):**
   - Native pure-Rust Linux KDE Plasma account auto-discovery (zero C `libaccounts-glib`/`libkwallet` dependencies, zero `unsafe`, enabled by default alongside GNOME Online Accounts and short-circuiting cleanly on non-KDE systems) (`src/kde/{mod,kconfig,kaccounts,akonadi,mailtransport,kwallet,signon}.rs`):
