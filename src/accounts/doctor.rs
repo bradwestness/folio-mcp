@@ -117,6 +117,29 @@ async fn collect_linux_checks(
             "Disabled (enable via --eds or [discovery] evolution_data_server = true)".into(),
         ));
     }
+
+    if disc.kde_accounts {
+        let kde_list = crate::kde::discover_accounts();
+        let wallet_status = crate::kde::kwallet::probe_kwallet_status().await;
+        let summary = if kde_list.is_empty() {
+            format!(
+                "Not configured (0 account(s); KWallet: {})",
+                wallet_status.doctor_label()
+            )
+        } else {
+            format!(
+                "OK ({} account(s) found; KWallet: {})",
+                kde_list.len(),
+                wallet_status.doctor_label()
+            )
+        };
+        checks.push(("KDE KAccounts & Akonadi".into(), summary));
+    } else {
+        checks.push((
+            "KDE KAccounts & Akonadi".into(),
+            "Disabled in config".into(),
+        ));
+    }
 }
 
 #[cfg(target_os = "macos")]

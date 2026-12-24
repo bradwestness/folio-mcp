@@ -12,6 +12,7 @@ pub mod carddav;
 pub mod config;
 pub mod eds;
 pub mod error;
+pub mod kde;
 pub mod keyring_store;
 pub mod macos;
 pub mod mail;

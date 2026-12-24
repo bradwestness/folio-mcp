@@ -58,6 +58,11 @@ impl AccountManager {
                 let ep = crate::accounts::goa::resolve_caldav(&rec).await?;
                 caldav::list_calendars(&ep).await
             }
+            #[cfg(target_os = "linux")]
+            DiscoveredAccount::Kde(rec) => {
+                let ep = crate::kde::resolve_caldav(&rec).await?;
+                caldav::list_calendars(&ep).await
+            }
             #[cfg(target_os = "macos")]
             DiscoveredAccount::MacosNative(summary) => {
                 if !summary.capabilities.calendar {
@@ -131,6 +136,12 @@ impl AccountManager {
                 )
                 .await
             }
+            #[cfg(target_os = "linux")]
+            DiscoveredAccount::Kde(rec) => {
+                reject_caldav_native_cal_id("KDE", is_eds_id, is_ek_id, is_olk_id)?;
+                let ep = crate::kde::resolve_caldav(&rec).await?;
+                caldav::list_events(&ep, trimmed_cal_id, start, end, limit, max_body_chars).await
+            }
             #[cfg(target_os = "macos")]
             DiscoveredAccount::MacosNative(summary) => {
                 if !summary.capabilities.calendar {
@@ -175,7 +186,7 @@ impl AccountManager {
                 .await
             }
             DiscoveredAccount::Manual(cfg) => {
-                reject_manual_native_cal_id(is_eds_id, is_ek_id, is_olk_id)?;
+                reject_caldav_native_cal_id("manual", is_eds_id, is_ek_id, is_olk_id)?;
                 let ep = crate::accounts::manual::resolve_manual_caldav(&cfg).await?;
                 caldav::list_events(&ep, trimmed_cal_id, start, end, limit, max_body_chars).await
             }
@@ -238,6 +249,11 @@ impl AccountManager {
                     }
                 }
                 let ep = crate::accounts::goa::resolve_carddav(&rec).await?;
+                carddav::search_contacts(&ep, query, limit, max_note_chars).await
+            }
+            #[cfg(target_os = "linux")]
+            DiscoveredAccount::Kde(rec) => {
+                let ep = crate::kde::resolve_carddav(&rec).await?;
                 carddav::search_contacts(&ep, query, limit, max_note_chars).await
             }
             #[cfg(target_os = "macos")]
@@ -327,6 +343,11 @@ impl AccountManager {
                     }
                 }
                 let ep = crate::accounts::goa::resolve_carddav(&rec).await?;
+                carddav::get_contact(&ep, contact_id, max_note_chars).await
+            }
+            #[cfg(target_os = "linux")]
+            DiscoveredAccount::Kde(rec) => {
+                let ep = crate::kde::resolve_carddav(&rec).await?;
                 carddav::get_contact(&ep, contact_id, max_note_chars).await
             }
             #[cfg(target_os = "macos")]
@@ -455,21 +476,18 @@ async fn list_eds_local_events(
     )
 }
 
-fn reject_manual_native_cal_id(is_eds_id: bool, is_ek_id: bool, is_olk_id: bool) -> Result<()> {
-    if is_eds_id {
-        return Err(FolioError::InvalidArgument(
-            "manual CalDAV accounts do not support 'eds:' calendar IDs".into(),
-        ));
-    }
-    if is_ek_id {
-        return Err(FolioError::InvalidArgument(
-            "manual CalDAV accounts do not support 'ek:' calendar IDs".into(),
-        ));
-    }
-    if is_olk_id {
-        return Err(FolioError::InvalidArgument(
-            "manual CalDAV accounts do not support 'olk:' calendar IDs".into(),
-        ));
+fn reject_caldav_native_cal_id(
+    label: &str,
+    is_eds_id: bool,
+    is_ek_id: bool,
+    is_olk_id: bool,
+) -> Result<()> {
+    for (flag, prefix) in [(is_eds_id, "eds:"), (is_ek_id, "ek:"), (is_olk_id, "olk:")] {
+        if flag {
+            return Err(FolioError::InvalidArgument(format!(
+                "{label} CalDAV accounts do not support '{prefix}' calendar IDs"
+            )));
+        }
     }
     Ok(())
 }

@@ -28,6 +28,7 @@ fn test_manager() -> Arc<AccountManager> {
         discovery: DiscoveryConfig {
             gnome_online_accounts: false,
             evolution_data_server: false,
+            kde_accounts: false,
             macos_native: false,
             macos_mail_app: false,
             windows_outlook: false,

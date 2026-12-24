@@ -132,6 +132,10 @@ pub struct DiscoveryConfig {
     /// instant offline Calendar & Contacts queries (default: `false`).
     #[serde(default)]
     pub evolution_data_server: bool,
+    /// Enable KDE Plasma `KAccounts` (`accounts.db` + `signond`) and Akonadi (`akonadi_*rc` +
+    /// `KWallet`) discovery on Linux (default: `true`).
+    #[serde(default = "default_true")]
+    pub kde_accounts: bool,
     /// Enable native macOS `EventKit` (Calendar & Reminders) and `Contacts.framework`
     /// discovery on macOS (default: `true`).
     #[serde(default = "default_true")]
@@ -157,6 +161,7 @@ impl Default for DiscoveryConfig {
         Self {
             gnome_online_accounts: true,
             evolution_data_server: false,
+            kde_accounts: true,
             macos_native: true,
             macos_mail_app: false,
             windows_outlook: false,
@@ -244,90 +249,64 @@ pub fn load_config(path: Option<&Path>) -> Result<AppConfig> {
     }
 }
 
+fn cfg_err(file_path: &Path, detail: impl std::fmt::Display) -> FolioError {
+    FolioError::Config(format!("{detail}: {}", file_path.display()))
+}
+
 fn load_config_from(file_path: &Path, is_explicit: bool) -> Result<AppConfig> {
     match std::fs::metadata(file_path) {
         Ok(meta) => {
             if !meta.is_file() {
-                return Err(FolioError::Config(format!(
-                    "config path is not a regular file: {}",
-                    file_path.display()
-                )));
+                return Err(cfg_err(file_path, "config path is not a regular file"));
             }
             if meta.len() > MAX_CONFIG_BYTES as u64 {
-                return Err(FolioError::Config(format!(
-                    "config file {} exceeds maximum size of {MAX_CONFIG_BYTES} bytes",
-                    file_path.display()
-                )));
+                return Err(cfg_err(
+                    file_path,
+                    format!("config file exceeds maximum size of {MAX_CONFIG_BYTES} bytes"),
+                ));
             }
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             match std::fs::symlink_metadata(file_path) {
-                Ok(_) => {
-                    return Err(FolioError::Config(format!(
-                        "config file is a broken symlink: {}",
-                        file_path.display()
-                    )));
-                }
+                Ok(_) => return Err(cfg_err(file_path, "config file is a broken symlink")),
                 Err(sym_err) if sym_err.kind() == std::io::ErrorKind::NotFound => {
                     if is_explicit {
-                        return Err(FolioError::Config(format!(
-                            "config file not found: {}",
-                            file_path.display()
-                        )));
+                        return Err(cfg_err(file_path, "config file not found"));
                     }
                     return Ok(AppConfig::default());
                 }
                 Err(sym_err) => {
-                    return Err(FolioError::Config(format!(
-                        "failed to inspect {}: {sym_err}",
-                        file_path.display()
-                    )));
+                    return Err(cfg_err(file_path, format!("failed to inspect ({sym_err})")));
                 }
             }
         }
-        Err(err) => {
-            return Err(FolioError::Config(format!(
-                "failed to access {}: {err}",
-                file_path.display()
-            )));
-        }
+        Err(err) => return Err(cfg_err(file_path, format!("failed to access ({err})"))),
     }
 
-    let file = std::fs::File::open(file_path).map_err(|err| {
-        FolioError::Config(format!("failed to open {}: {err}", file_path.display()))
-    })?;
-    let open_meta = file.metadata().map_err(|err| {
-        FolioError::Config(format!("failed to inspect {}: {err}", file_path.display()))
-    })?;
+    let file = std::fs::File::open(file_path)
+        .map_err(|err| cfg_err(file_path, format!("failed to open ({err})")))?;
+    let open_meta = file
+        .metadata()
+        .map_err(|err| cfg_err(file_path, format!("failed to inspect ({err})")))?;
     if !open_meta.is_file() {
-        return Err(FolioError::Config(format!(
-            "config path is not a regular file: {}",
-            file_path.display()
-        )));
+        return Err(cfg_err(file_path, "config path is not a regular file"));
     }
 
     let mut buf = Vec::new();
     file.take((MAX_CONFIG_BYTES + 1) as u64)
         .read_to_end(&mut buf)
-        .map_err(|err| {
-            FolioError::Config(format!("failed to read {}: {err}", file_path.display()))
-        })?;
+        .map_err(|err| cfg_err(file_path, format!("failed to read ({err})")))?;
     if buf.len() > MAX_CONFIG_BYTES {
-        return Err(FolioError::Config(format!(
-            "config file {} exceeds maximum size of {MAX_CONFIG_BYTES} bytes",
-            file_path.display()
-        )));
+        return Err(cfg_err(
+            file_path,
+            format!("config file exceeds maximum size of {MAX_CONFIG_BYTES} bytes"),
+        ));
     }
-    let raw = String::from_utf8(buf).map_err(|err| {
-        FolioError::Config(format!(
-            "config file {} is not valid UTF-8: {err}",
-            file_path.display()
-        ))
-    })?;
+    let raw = String::from_utf8(buf)
+        .map_err(|err| cfg_err(file_path, format!("config file is not valid UTF-8 ({err})")))?;
 
-    toml::from_str::<AppConfig>(&raw).map_err(|err| {
-        FolioError::Config(format!("invalid TOML in {}: {err}", file_path.display()))
-    })
+    toml::from_str::<AppConfig>(&raw)
+        .map_err(|err| cfg_err(file_path, format!("invalid TOML ({err})")))
 }
 
 const fn default_max_results() -> usize {
