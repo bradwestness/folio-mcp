@@ -89,7 +89,7 @@ impl ExcepGuard {
     }
 
     fn description(&self) -> Option<String> {
-        let desc = self.0.bstrDescription.to_string();
+        let desc = self.0.bstrDescription.display().to_string();
         let clean = sanitize_single_line(&desc, 200);
         (!clean.is_empty()).then_some(clean)
     }
@@ -264,7 +264,14 @@ pub fn variant_to_string(var: &VARIANT) -> Option<String> {
         return None;
     }
     // SAFETY: `vt == VT_BSTR` guarantees the `bstrVal` union field is active.
-    let s = unsafe { var.Anonymous.Anonymous.Anonymous.bstrVal.to_string() };
+    let s = unsafe {
+        var.Anonymous
+            .Anonymous
+            .Anonymous
+            .bstrVal
+            .display()
+            .to_string()
+    };
     Some(s)
 }
 

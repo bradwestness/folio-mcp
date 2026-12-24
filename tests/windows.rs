@@ -1359,7 +1359,7 @@ mod windows_com_runtime_tests {
         // limit == 0 returns immediately without touching Inbox items.
         let empty =
             read_thread_with_app(&fx.app, "Inbox", "CONV-TARGET", 0, 4096).expect("limit 0");
-        assert!(empty.is_empty());
+        assert_eq!(empty.len(), 0);
         assert_eq!(fx.inbox_items.lock().expect("lock").item_calls, 0);
 
         // Full thread read extracts Body/HTMLBody/Attachments ONLY for matching mail items.
@@ -1515,7 +1515,7 @@ mod windows_com_runtime_tests {
         assert_eq!(val, 42);
 
         let status = probe_outlook_status();
-        assert!(!status.doctor_label().is_empty());
+        assert_ne!(status.doctor_label(), "");
 
         let manager = AccountManager::new(AppConfig {
             safety: SafetyConfig::default(),

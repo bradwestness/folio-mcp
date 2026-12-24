@@ -592,9 +592,9 @@ mod macos_native_runtime_tests {
             "TCC status probes must be non-blocking (elapsed: {:?})",
             started.elapsed()
         );
-        assert!(!status.calendar.doctor_label().is_empty());
-        assert!(!status.reminders.doctor_label().is_empty());
-        assert!(!status.contacts.doctor_label().is_empty());
+        assert_ne!(status.calendar.doctor_label(), "");
+        assert_ne!(status.reminders.doctor_label(), "");
+        assert_ne!(status.contacts.doctor_label(), "");
 
         let manager = AccountManager::new(AppConfig {
             safety: SafetyConfig::default(),
