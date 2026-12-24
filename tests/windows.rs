@@ -662,7 +662,7 @@ fn outlook_folder_bfs_caps_empty_entry_id_cycles_and_failed_probes() {
 /// `Invoke`, `VARIANT` BSTR/DATE/BOOL/I4/DISPATCH marshalling, `DISPATCH_PROPERTYPUT`, and
 /// `folio_mcp::windows::outlook_query` end-to-end.
 #[cfg(target_os = "windows")]
-#[allow(unsafe_code)]
+#[allow(unsafe_code, clippy::inline_always)]
 mod windows_com_runtime_tests {
     use std::collections::HashMap;
     use std::mem::ManuallyDrop;
@@ -757,7 +757,6 @@ mod windows_com_runtime_tests {
         prop_reads: Vec<String>,
     }
 
-    #[allow(clippy::inline_always)]
     #[implement(IDispatch)]
     struct MockDisp {
         state: MockNode,
