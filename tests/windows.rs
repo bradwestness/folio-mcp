@@ -718,13 +718,15 @@ mod windows_com_runtime_tests {
         }
     }
 
+    type MockNode = Arc<Mutex<MockState>>;
+
     #[derive(Clone)]
     enum MockVal {
         Str(String),
         I32(i32),
         Bool(bool),
         Date(DateTime<Utc>),
-        Disp(IDispatch),
+        Disp(MockNode),
     }
 
     impl MockVal {
@@ -734,7 +736,7 @@ mod windows_com_runtime_tests {
                 Self::I32(n) => VARIANT::from(*n),
                 Self::Bool(b) => VARIANT::from(*b),
                 Self::Date(dt) => vt_date(*dt),
-                Self::Disp(d) => VARIANT::from(d.clone()),
+                Self::Disp(node) => VARIANT::from(MockDisp::to_dispatch(node)),
             }
         }
     }
@@ -742,9 +744,9 @@ mod windows_com_runtime_tests {
     #[derive(Default)]
     struct MockState {
         props: HashMap<String, MockVal>,
-        items: Vec<IDispatch>,
-        by_id: HashMap<String, IDispatch>,
-        default_folders: HashMap<i32, IDispatch>,
+        items: Vec<MockNode>,
+        by_id: HashMap<String, MockNode>,
+        default_folders: HashMap<i32, MockNode>,
         include_recurrences_set: bool,
         sort_before_recurrences: bool,
         fail_restrict: bool,
@@ -757,20 +759,23 @@ mod windows_com_runtime_tests {
 
     #[implement(IDispatch)]
     struct MockDisp {
-        state: Arc<Mutex<MockState>>,
+        state: MockNode,
     }
 
     impl MockDisp {
-        fn new_shared(state: MockState) -> (IDispatch, Arc<Mutex<MockState>>) {
-            let shared = Arc::new(Mutex::new(state));
-            let disp: IDispatch = Self {
-                state: Arc::clone(&shared),
+        fn to_dispatch(node: &MockNode) -> IDispatch {
+            Self {
+                state: Arc::clone(node),
             }
-            .into();
-            (disp, shared)
+            .into()
         }
 
-        fn from_props_shared(props: Vec<(&str, MockVal)>) -> (IDispatch, Arc<Mutex<MockState>>) {
+        fn new_shared(state: MockState) -> (MockNode, MockNode) {
+            let shared = Arc::new(Mutex::new(state));
+            (Arc::clone(&shared), shared)
+        }
+
+        fn from_props_shared(props: Vec<(&str, MockVal)>) -> (MockNode, MockNode) {
             let mut map = HashMap::new();
             for (k, v) in props {
                 map.insert(k.to_ascii_lowercase(), v);
@@ -781,11 +786,11 @@ mod windows_com_runtime_tests {
             })
         }
 
-        fn from_props(props: Vec<(&str, MockVal)>) -> IDispatch {
+        fn from_props(props: Vec<(&str, MockVal)>) -> MockNode {
             Self::from_props_shared(props).0
         }
 
-        fn collection(items: Vec<IDispatch>) -> (IDispatch, Arc<Mutex<MockState>>) {
+        fn collection(items: Vec<MockNode>) -> (MockNode, MockNode) {
             let mut props = HashMap::new();
             props.insert(
                 "count".to_string(),
@@ -897,7 +902,7 @@ mod windows_com_runtime_tests {
                 guard
                     .default_folders
                     .get(&id)
-                    .cloned()
+                    .map(MockDisp::to_dispatch)
                     .map(VARIANT::from)
                     .ok_or_else(|| Error::from(DISP_E_UNKNOWNNAME))
             }
@@ -906,7 +911,7 @@ mod windows_com_runtime_tests {
                 guard
                     .by_id
                     .get(&entry_id)
-                    .cloned()
+                    .map(MockDisp::to_dispatch)
                     .map(VARIANT::from)
                     .ok_or_else(|| Error::from(DISP_E_UNKNOWNNAME))
             }
@@ -918,7 +923,7 @@ mod windows_com_runtime_tests {
                 guard
                     .items
                     .get(idx)
-                    .cloned()
+                    .map(MockDisp::to_dispatch)
                     .map(VARIANT::from)
                     .ok_or_else(|| Error::from(DISP_E_UNKNOWNNAME))
             }
@@ -943,7 +948,7 @@ mod windows_com_runtime_tests {
                         .props
                         .insert("count".to_string(), MockVal::I32(count_override));
                 }
-                Ok(VARIANT::from(copy))
+                Ok(VARIANT::from(MockDisp::to_dispatch(&copy)))
             }
             _ => {
                 guard.prop_reads.push(member.to_string());
@@ -1041,7 +1046,7 @@ mod windows_com_runtime_tests {
         }
     }
 
-    fn build_mock_mail_folder(empty_folders: &IDispatch) -> (IDispatch, IDispatch, IDispatch) {
+    fn build_mock_mail_folder(empty_folders: &MockNode) -> (MockNode, MockNode, MockNode) {
         let att = MockDisp::from_props(vec![
             ("FileName", MockVal::Str("report.pdf".into())),
             ("Size", MockVal::I32(4096)),
@@ -1096,7 +1101,7 @@ mod windows_com_runtime_tests {
         (folder, mail1, mail2)
     }
 
-    fn build_mock_calendar_folder(empty_folders: &IDispatch) -> (IDispatch, Arc<Mutex<MockState>>) {
+    fn build_mock_calendar_folder(empty_folders: &MockNode) -> (MockNode, MockNode) {
         let ev1 = MockDisp::from_props(vec![
             ("Class", MockVal::I32(26)),
             ("EntryID", MockVal::Str("OLK-EV-1".into())),
@@ -1133,7 +1138,7 @@ mod windows_com_runtime_tests {
         (folder, cal_items_state)
     }
 
-    fn build_mock_contacts_and_tasks(empty_folders: &IDispatch) -> (IDispatch, IDispatch) {
+    fn build_mock_contacts_and_tasks(empty_folders: &MockNode) -> (MockNode, MockNode) {
         let contact = MockDisp::from_props(vec![
             ("Class", MockVal::I32(40)),
             ("EntryID", MockVal::Str("OLK-CT-1".into())),
@@ -1216,8 +1221,11 @@ mod windows_com_runtime_tests {
         ns_state.by_id.insert("OLK-MAIL-2".into(), mail2);
         let (ns_disp, _) = MockDisp::new_shared(ns_state);
 
-        let app_disp = MockDisp::from_props(vec![("namespace", MockVal::Disp(ns_disp))]);
-        (DispObject::new(app_disp), cal_items_state)
+        let app_node = MockDisp::from_props(vec![("namespace", MockVal::Disp(ns_disp))]);
+        (
+            DispObject::new(MockDisp::to_dispatch(&app_node)),
+            cal_items_state,
+        )
     }
 
     #[test]
@@ -1336,10 +1344,8 @@ mod windows_com_runtime_tests {
         let mut ns_state = MockState::default();
         ns_state.default_folders.insert(6, inbox_folder);
         let (ns_disp, _) = MockDisp::new_shared(ns_state);
-        let app = DispObject::new(MockDisp::from_props(vec![(
-            "namespace",
-            MockVal::Disp(ns_disp),
-        )]));
+        let app_node = MockDisp::from_props(vec![("namespace", MockVal::Disp(ns_disp))]);
+        let app = DispObject::new(MockDisp::to_dispatch(&app_node));
 
         MockThreadFixture {
             app,
@@ -1548,9 +1554,7 @@ mod windows_com_runtime_tests {
         );
     }
 
-    fn build_mock_wide_mail_parents(
-        empty_folders: &IDispatch,
-    ) -> (Vec<IDispatch>, Vec<Arc<Mutex<MockState>>>) {
+    fn build_mock_wide_mail_parents(empty_folders: &MockNode) -> (Vec<MockNode>, Vec<MockNode>) {
         let mut child_states = Vec::new();
         let mut wide_parents = Vec::new();
         for p in 0..30 {
@@ -1623,10 +1627,8 @@ mod windows_com_runtime_tests {
         ]);
         let (ns_folders, _) = MockDisp::collection(vec![store_root]);
         let ns_disp = MockDisp::from_props(vec![("folders", MockVal::Disp(ns_folders))]);
-        let app = DispObject::new(MockDisp::from_props(vec![(
-            "namespace",
-            MockVal::Disp(ns_disp),
-        )]));
+        let app_node = MockDisp::from_props(vec![("namespace", MockVal::Disp(ns_disp))]);
+        let app = DispObject::new(MockDisp::to_dispatch(&app_node));
 
         let calendars = list_calendars_with_app(&app).expect("list_calendars");
         assert_eq!(calendars.len(), 1);
