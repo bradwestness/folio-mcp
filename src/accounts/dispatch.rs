@@ -12,6 +12,7 @@ use crate::eds::sexp::is_http_calendar_id;
 use crate::error::{FolioError, Result};
 use crate::macos::has_ek_id_prefix;
 use crate::model::{CalendarEvent, CalendarSummary, ContactRecord};
+use crate::windows::has_olk_id_prefix;
 
 impl AccountManager {
     /// Lists calendars for `account_id`, querying the Linux EDS local cache first when
@@ -72,6 +73,8 @@ impl AccountManager {
                 account: summary.id,
                 capability: "calendar",
             }),
+            #[cfg(target_os = "windows")]
+            DiscoveredAccount::WindowsOutlook(_) => crate::windows::outlook::list_calendars().await,
             DiscoveredAccount::Manual(cfg) => {
                 let ep = crate::accounts::manual::resolve_manual_caldav(&cfg).await?;
                 caldav::list_calendars(&ep).await
@@ -95,33 +98,23 @@ impl AccountManager {
         let trimmed_cal_id = calendar_id.map(str::trim).filter(|s| !s.is_empty());
         let is_eds_id = trimmed_cal_id.is_some_and(has_eds_calendar_id_prefix);
         let is_ek_id = trimmed_cal_id.is_some_and(has_ek_id_prefix);
+        let is_olk_id = trimmed_cal_id.is_some_and(has_olk_id_prefix);
 
         let account = self.find_account(account_id).await?;
         match account {
             #[cfg(target_os = "linux")]
             DiscoveredAccount::EdsLocal(summary) => {
-                if !summary.capabilities.calendar {
-                    return Err(FolioError::UnsupportedCapability {
-                        account: summary.id,
-                        capability: "calendar",
-                    });
-                }
-                if trimmed_cal_id.is_some_and(is_http_calendar_id) || is_ek_id {
-                    return Err(FolioError::InvalidArgument(
-                        "eds_local only supports EDS calendar IDs; call list_calendars to inspect valid IDs"
-                            .into(),
-                    ));
-                }
-                Ok(crate::eds::list_events_for_scope(
-                    None,
+                list_eds_local_events(
+                    summary,
                     trimmed_cal_id,
+                    is_ek_id,
+                    is_olk_id,
                     start,
                     end,
                     limit,
                     max_body_chars,
                 )
-                .await?
-                .unwrap_or_default())
+                .await
             }
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => {
@@ -130,6 +123,7 @@ impl AccountManager {
                     trimmed_cal_id,
                     is_eds_id,
                     is_ek_id,
+                    is_olk_id,
                     start,
                     end,
                     limit,
@@ -145,9 +139,9 @@ impl AccountManager {
                         capability: "calendar",
                     });
                 }
-                if is_eds_id {
+                if is_eds_id || is_olk_id {
                     return Err(FolioError::InvalidArgument(
-                        "macos_native does not support 'eds:' calendar IDs".into(),
+                        "macos_native only supports 'ek:' calendar IDs".into(),
                     ));
                 }
                 crate::macos::eventkit::list_events(
@@ -164,17 +158,24 @@ impl AccountManager {
                 account: summary.id,
                 capability: "calendar",
             }),
+            #[cfg(target_os = "windows")]
+            DiscoveredAccount::WindowsOutlook(_) => {
+                if is_eds_id || is_ek_id {
+                    return Err(FolioError::InvalidArgument(
+                        "windows_outlook only supports 'olk:' calendar IDs".into(),
+                    ));
+                }
+                crate::windows::outlook::list_events(
+                    trimmed_cal_id,
+                    start,
+                    end,
+                    limit,
+                    max_body_chars,
+                )
+                .await
+            }
             DiscoveredAccount::Manual(cfg) => {
-                if is_eds_id {
-                    return Err(FolioError::InvalidArgument(
-                        "manual CalDAV accounts do not support 'eds:' calendar IDs".into(),
-                    ));
-                }
-                if is_ek_id {
-                    return Err(FolioError::InvalidArgument(
-                        "manual CalDAV accounts do not support 'ek:' calendar IDs".into(),
-                    ));
-                }
+                reject_manual_native_cal_id(is_eds_id, is_ek_id, is_olk_id)?;
                 let ep = crate::accounts::manual::resolve_manual_caldav(&cfg).await?;
                 caldav::list_events(&ep, trimmed_cal_id, start, end, limit, max_body_chars).await
             }
@@ -254,6 +255,10 @@ impl AccountManager {
                 account: summary.id,
                 capability: "contacts",
             }),
+            #[cfg(target_os = "windows")]
+            DiscoveredAccount::WindowsOutlook(_) => {
+                crate::windows::outlook::search_contacts(query, limit, max_note_chars).await
+            }
             DiscoveredAccount::Manual(cfg) => {
                 let ep = crate::accounts::manual::resolve_manual_carddav(&cfg).await?;
                 carddav::search_contacts(&ep, query, limit, max_note_chars).await
@@ -339,6 +344,10 @@ impl AccountManager {
                 account: summary.id,
                 capability: "contacts",
             }),
+            #[cfg(target_os = "windows")]
+            DiscoveredAccount::WindowsOutlook(_) => {
+                crate::windows::outlook::get_contact(contact_id, max_note_chars).await
+            }
             DiscoveredAccount::Manual(cfg) => {
                 let ep = crate::accounts::manual::resolve_manual_carddav(&cfg).await?;
                 carddav::get_contact(&ep, contact_id, max_note_chars).await
@@ -354,6 +363,7 @@ impl AccountManager {
         trimmed_cal_id: Option<&str>,
         is_eds_id: bool,
         is_ek_id: bool,
+        is_olk_id: bool,
         start: Option<&str>,
         end: Option<&str>,
         limit: usize,
@@ -368,6 +378,11 @@ impl AccountManager {
         if is_ek_id {
             return Err(FolioError::InvalidArgument(
                 "'ek:' calendar IDs are only supported on macos_native".into(),
+            ));
+        }
+        if is_olk_id {
+            return Err(FolioError::InvalidArgument(
+                "'olk:' calendar IDs are only supported on windows_outlook".into(),
             ));
         }
         let try_eds = self.config().discovery.evolution_data_server
@@ -407,4 +422,54 @@ impl AccountManager {
         let ep = crate::accounts::goa::resolve_caldav(rec).await?;
         caldav::list_events(&ep, trimmed_cal_id, start, end, limit, max_body_chars).await
     }
+}
+
+#[cfg(target_os = "linux")]
+#[allow(clippy::too_many_arguments)]
+async fn list_eds_local_events(
+    summary: crate::model::AccountSummary,
+    trimmed_cal_id: Option<&str>,
+    is_ek_id: bool,
+    is_olk_id: bool,
+    start: Option<&str>,
+    end: Option<&str>,
+    limit: usize,
+    max_body_chars: usize,
+) -> Result<Vec<CalendarEvent>> {
+    if !summary.capabilities.calendar {
+        return Err(FolioError::UnsupportedCapability {
+            account: summary.id,
+            capability: "calendar",
+        });
+    }
+    if trimmed_cal_id.is_some_and(is_http_calendar_id) || is_ek_id || is_olk_id {
+        return Err(FolioError::InvalidArgument(
+            "eds_local only supports EDS calendar IDs; call list_calendars to inspect valid IDs"
+                .into(),
+        ));
+    }
+    Ok(
+        crate::eds::list_events_for_scope(None, trimmed_cal_id, start, end, limit, max_body_chars)
+            .await?
+            .unwrap_or_default(),
+    )
+}
+
+fn reject_manual_native_cal_id(is_eds_id: bool, is_ek_id: bool, is_olk_id: bool) -> Result<()> {
+    if is_eds_id {
+        return Err(FolioError::InvalidArgument(
+            "manual CalDAV accounts do not support 'eds:' calendar IDs".into(),
+        ));
+    }
+    if is_ek_id {
+        return Err(FolioError::InvalidArgument(
+            "manual CalDAV accounts do not support 'ek:' calendar IDs".into(),
+        ));
+    }
+    if is_olk_id {
+        return Err(FolioError::InvalidArgument(
+            "manual CalDAV accounts do not support 'olk:' calendar IDs".into(),
+        ));
+    }
+    Ok(())
 }

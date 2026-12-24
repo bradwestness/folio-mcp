@@ -93,6 +93,12 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3.6", features = ["windows-native"] }
+windows = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+] }
 
 [dev-dependencies]
 rcgen = "0.14"

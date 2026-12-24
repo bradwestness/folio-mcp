@@ -8,6 +8,7 @@ use crate::mail;
 use crate::mail::mime::MailSearchQuery;
 use crate::model::{MailboxSummary, MessageDetail, MessageSummary, TaskItem, TaskListSummary};
 use crate::tasks;
+use crate::windows::has_olk_id_prefix;
 
 impl AccountManager {
     /// Lists mail folders/mailboxes for `account_id` (IMAP or read-only macOS `Mail.app`).
@@ -19,6 +20,8 @@ impl AccountManager {
                 let store = crate::macos::mail_app::MailAppStore::discover_default()?;
                 store.list_mailboxes().await
             }
+            #[cfg(target_os = "windows")]
+            DiscoveredAccount::WindowsOutlook(_) => crate::windows::outlook::list_mailboxes().await,
             #[cfg(target_os = "macos")]
             DiscoveredAccount::MacosNative(summary) => Err(FolioError::UnsupportedCapability {
                 account: summary.id,
@@ -54,6 +57,10 @@ impl AccountManager {
             DiscoveredAccount::MacosMailApp(_) => {
                 let store = crate::macos::mail_app::MailAppStore::discover_default()?;
                 store.search_messages(query, limit).await
+            }
+            #[cfg(target_os = "windows")]
+            DiscoveredAccount::WindowsOutlook(_) => {
+                crate::windows::outlook::search_messages(query, limit).await
             }
             #[cfg(target_os = "macos")]
             DiscoveredAccount::MacosNative(summary) => Err(FolioError::UnsupportedCapability {
@@ -92,6 +99,10 @@ impl AccountManager {
                 let store = crate::macos::mail_app::MailAppStore::discover_default()?;
                 store.read_message(mailbox, uid, max_body_chars).await
             }
+            #[cfg(target_os = "windows")]
+            DiscoveredAccount::WindowsOutlook(_) => {
+                crate::windows::outlook::read_message(mailbox, uid, max_body_chars).await
+            }
             #[cfg(target_os = "macos")]
             DiscoveredAccount::MacosNative(summary) => Err(FolioError::UnsupportedCapability {
                 account: summary.id,
@@ -129,6 +140,11 @@ impl AccountManager {
             DiscoveredAccount::MacosMailApp(_) => {
                 let store = crate::macos::mail_app::MailAppStore::discover_default()?;
                 store.read_thread(thread_id, limit, max_body_chars).await
+            }
+            #[cfg(target_os = "windows")]
+            DiscoveredAccount::WindowsOutlook(_) => {
+                crate::windows::outlook::read_thread(mailbox, thread_id, limit, max_body_chars)
+                    .await
             }
             #[cfg(target_os = "macos")]
             DiscoveredAccount::MacosNative(summary) => Err(FolioError::UnsupportedCapability {
@@ -171,6 +187,10 @@ impl AccountManager {
                 account: summary.id,
                 capability: "tasks",
             }),
+            #[cfg(target_os = "windows")]
+            DiscoveredAccount::WindowsOutlook(_) => {
+                crate::windows::outlook::list_task_lists().await
+            }
             #[cfg(target_os = "linux")]
             DiscoveredAccount::EdsLocal(summary) => Err(FolioError::UnsupportedCapability {
                 account: summary.id,
@@ -199,6 +219,7 @@ impl AccountManager {
     ) -> Result<Vec<TaskItem>> {
         let trimmed_list_id = list_id.map(str::trim).filter(|s| !s.is_empty());
         let is_ek_id = trimmed_list_id.is_some_and(has_ek_id_prefix);
+        let is_olk_id = trimmed_list_id.is_some_and(has_olk_id_prefix);
 
         let account = self.find_account(account_id).await?;
         match account {
@@ -209,6 +230,11 @@ impl AccountManager {
                         account: summary.id,
                         capability: "tasks",
                     });
+                }
+                if is_olk_id {
+                    return Err(FolioError::InvalidArgument(
+                        "macos_native does not support 'olk:' task list IDs".into(),
+                    ));
                 }
                 crate::macos::eventkit::list_tasks(
                     trimmed_list_id,
@@ -223,6 +249,21 @@ impl AccountManager {
                 account: summary.id,
                 capability: "tasks",
             }),
+            #[cfg(target_os = "windows")]
+            DiscoveredAccount::WindowsOutlook(_) => {
+                if is_ek_id {
+                    return Err(FolioError::InvalidArgument(
+                        "windows_outlook does not support 'ek:' task list IDs".into(),
+                    ));
+                }
+                crate::windows::outlook::list_tasks(
+                    trimmed_list_id,
+                    include_completed,
+                    limit,
+                    max_body_chars,
+                )
+                .await
+            }
             #[cfg(target_os = "linux")]
             DiscoveredAccount::EdsLocal(summary) => Err(FolioError::UnsupportedCapability {
                 account: summary.id,
@@ -233,6 +274,11 @@ impl AccountManager {
                 if is_ek_id {
                     return Err(FolioError::InvalidArgument(
                         "'ek:' task list IDs are only supported on macos_native".into(),
+                    ));
+                }
+                if is_olk_id {
+                    return Err(FolioError::InvalidArgument(
+                        "'olk:' task list IDs are only supported on windows_outlook".into(),
                     ));
                 }
                 let (ep, is_google) = crate::accounts::goa::resolve_tasks(&rec).await?;
@@ -250,6 +296,11 @@ impl AccountManager {
                 if is_ek_id {
                     return Err(FolioError::InvalidArgument(
                         "manual CalDAV accounts do not support 'ek:' task list IDs".into(),
+                    ));
+                }
+                if is_olk_id {
+                    return Err(FolioError::InvalidArgument(
+                        "manual CalDAV accounts do not support 'olk:' task list IDs".into(),
                     ));
                 }
                 let ep = crate::accounts::manual::resolve_manual_caldav(&cfg).await?;

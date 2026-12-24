@@ -380,7 +380,7 @@ async fn imap_merges_split_fetch_frames_populates_gmail_thread_id_and_rejects_ui
         .expect_err("UID-less FETCH frame must not match requested UID");
     assert!(matches!(missing, FolioError::InvalidArgument(_)));
 
-    let thread = read_thread_with_roots(&ep, "INBOX", "123456789", 10, 4096, roots)
+    let thread = read_thread_with_roots(&ep, "INBOX", "123456789", 10, 4096, roots.clone())
         .await
         .expect("read_thread merging split Gmail FETCH frames");
     assert_eq!(thread.len(), 1);
@@ -393,6 +393,22 @@ async fn imap_merges_split_fetch_frames_populates_gmail_thread_id_and_rejects_ui
         *saw_logout.lock().expect("lock"),
         "stream must be drained cleanly before LOGOUT"
     );
+
+    // Non-numeric (e.g., Outlook hex ConversationID), zero, and u64-overflow thread IDs must
+    // still be rejected by IMAP before opening a connection.
+    for invalid_tid in [
+        "0",
+        "18446744073709551616",
+        "5B8E9A1234C567890ABCDEF123456789",
+    ] {
+        let err = read_thread_with_roots(&ep, "INBOX", invalid_tid, 10, 4096, roots.clone())
+            .await
+            .expect_err("IMAP read_thread must reject invalid Gmail X-GM-THRID");
+        assert!(
+            matches!(err, FolioError::InvalidArgument(_)),
+            "expected InvalidArgument for {invalid_tid}, got {err:?}"
+        );
+    }
 
     let seen = commands.lock().expect("lock");
     assert!(seen.iter().any(|c| c.contains("X-GM-THRID")));

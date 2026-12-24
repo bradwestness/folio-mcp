@@ -16,8 +16,9 @@ pub(crate) const MAX_CALENDAR_ID_ARG_BYTES: usize = crate::webdav::MAX_HREF_BYTE
 pub(crate) const MAX_QUERY_ARG_BYTES: usize = 1_024;
 /// Maximum byte length for date/timestamp arguments (`since`, `start`, `end`).
 pub(crate) const MAX_DATE_ARG_BYTES: usize = 64;
-/// Maximum decimal digit length of an unsigned 64-bit Gmail `X-GM-THRID`.
-pub(crate) const MAX_THREAD_ID_ARG_BYTES: usize = 20;
+/// Maximum byte length for `thread_id` arguments (covers Gmail 64-bit `X-GM-THRID`,
+/// macOS `Mail.app` `conversation_id`, and Windows Classic Outlook `ConversationID`).
+pub(crate) const MAX_THREAD_ID_ARG_BYTES: usize = 128;
 
 /// Aggregate character budget across all item bodies/notes in a multi-item read tool response.
 pub(crate) const MULTI_ITEM_BODY_BUDGET_CHARS: usize = 64_000;
@@ -174,17 +175,22 @@ pub(crate) fn req_nonzero_u32(args: &Value, key: &str) -> Result<u32> {
         .map_err(|_| FolioError::InvalidArgument(format!("'{key}' is out of u32 range")))
 }
 
-/// Extracts a required non-zero unsigned 64-bit Gmail thread ID (`X-GM-THRID`).
+/// Extracts a required bounded, control-character-free email thread/conversation ID.
+///
+/// Format-specific validation (non-zero numeric Gmail `X-GM-THRID`, numeric macOS `Mail.app`
+/// `conversation_id`, or Windows Outlook `ConversationID`) is enforced by each mail backend.
 pub(crate) fn req_thread_id<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
-    let raw = req_str(args, key, MAX_THREAD_ID_ARG_BYTES)?;
-    if !raw.bytes().all(|b| b.is_ascii_digit())
-        || raw.parse::<u64>().ok().is_none_or(|val| val == 0)
-    {
+    let trimmed = req_str(args, key, MAX_THREAD_ID_ARG_BYTES)?;
+    let raw = expect_object(args)?
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or(trimmed);
+    if raw.chars().any(char::is_control) {
         return Err(FolioError::InvalidArgument(format!(
-            "'{key}' must be a non-zero numeric Gmail thread ID (X-GM-THRID)"
+            "'{key}' must not contain control characters"
         )));
     }
-    Ok(raw)
+    Ok(trimmed)
 }
 
 #[cfg(test)]
@@ -246,9 +252,24 @@ mod tests {
                 .expect("u64 max"),
             "18446744073709551615"
         );
-        assert!(req_thread_id(&json!({"thread_id": "0"}), "thread_id").is_err());
-        assert!(req_thread_id(&json!({"thread_id": "18446744073709551616"}), "thread_id").is_err());
-        assert!(req_thread_id(&json!({"thread_id": "123abc"}), "thread_id").is_err());
+        assert_eq!(
+            req_thread_id(
+                &json!({"thread_id": "5B8E9A1234C567890ABCDEF123456789"}),
+                "thread_id"
+            )
+            .expect("outlook hex conversation id"),
+            "5B8E9A1234C567890ABCDEF123456789"
+        );
+        assert_eq!(
+            req_thread_id(&json!({"thread_id": "CONV-WIN-1"}), "thread_id")
+                .expect("outlook alphanumeric conversation id"),
+            "CONV-WIN-1"
+        );
+        assert!(req_thread_id(&json!({"thread_id": "   "}), "thread_id").is_err());
+        assert!(req_thread_id(&json!({"thread_id": "CONV\r\n1"}), "thread_id").is_err());
+        assert!(req_thread_id(&json!({"thread_id": "CONV-1\r\n"}), "thread_id").is_err());
+        assert!(req_thread_id(&json!({"thread_id": "CONV\0ID"}), "thread_id").is_err());
+        assert!(req_thread_id(&json!({"thread_id": "a".repeat(129)}), "thread_id").is_err());
     }
 
     #[test]

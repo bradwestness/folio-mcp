@@ -39,6 +39,7 @@ async fn mcp_stdio_handshake_tools_list_and_accounts() {
             evolution_data_server: false,
             macos_native: false,
             macos_mail_app: false,
+            windows_outlook: false,
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },
@@ -821,6 +822,7 @@ fn empty_manager() -> AccountManager {
             evolution_data_server: false,
             macos_native: false,
             macos_mail_app: false,
+            windows_outlook: false,
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },
@@ -972,15 +974,16 @@ async fn mcp_read_tools_reject_invalid_types_unknown_keys_and_unbounded_inputs()
         json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"list_tasks","arguments":{"account":"work","include_completed":"true"}}}),
         // uid: 0 must fail before account resolution.
         json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"read_message","arguments":{"account":"work","uid":0}}}),
-        // Oversized thread_id and oversized CardDAV query (30x XML amplification guard).
-        json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"read_thread","arguments":{"account":"work","thread_id":"1".repeat(30)}}}),
-        json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"search_contacts","arguments":{"account":"work","query":"&".repeat(2_048)}}}),
+        // Oversized thread_id, control-char thread_id, and oversized CardDAV query (30x XML amplification guard).
+        json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"read_thread","arguments":{"account":"work","thread_id":"1".repeat(129)}}}),
+        json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"read_thread","arguments":{"account":"work","thread_id":"CONV-1\r\n"}}}),
+        json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"search_contacts","arguments":{"account":"work","query":"&".repeat(2_048)}}}),
     ];
     let raw_lines: Vec<String> = reqs.iter().map(ToString::to_string).collect();
     let line_slices: Vec<&str> = raw_lines.iter().map(String::as_str).collect();
     let replies = send_raw_mcp_lines(&manager, &line_slices).await;
 
-    assert_eq!(replies.len(), 10);
+    assert_eq!(replies.len(), 11);
     assert_eq!(replies[0]["error"]["code"], -32602);
     for (idx, reply) in replies.iter().enumerate().skip(1) {
         assert_eq!(reply["result"]["isError"], true, "case {idx}: {reply}");
@@ -1049,6 +1052,7 @@ fn manager_with_padded_account(name_len: usize) -> AccountManager {
             evolution_data_server: false,
             macos_native: false,
             macos_mail_app: false,
+            windows_outlook: false,
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },

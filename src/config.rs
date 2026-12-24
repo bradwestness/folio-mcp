@@ -140,6 +140,10 @@ pub struct DiscoveryConfig {
     /// (default: `false`; requires Full Disk Access on macOS).
     #[serde(default)]
     pub macos_mail_app: bool,
+    /// Enable optional read-only Windows Classic Outlook COM (`Outlook.Application`) adapter
+    /// (default: `false`; requires Classic Outlook on Windows).
+    #[serde(default)]
+    pub windows_outlook: bool,
     /// If non-empty, only expose accounts whose ID or email matches one of these entries.
     #[serde(default)]
     pub allow_accounts: Vec<String>,
@@ -155,6 +159,7 @@ impl Default for DiscoveryConfig {
             evolution_data_server: false,
             macos_native: true,
             macos_mail_app: false,
+            windows_outlook: false,
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         }

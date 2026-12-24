@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Windows Classic Outlook COM Backend (`--windows-outlook` / `[discovery] windows_outlook = true`):**
+  - Strictly opt-in, read-only, token-blind local Windows Classic Outlook COM (`Outlook.Application` late-bound `IDispatch`) adapter (`src/windows/{mod,dispatch,outlook,outlook_query,outlook_extract,normalize_mail,normalize_calendar,normalize_contacts_tasks}.rs`) supporting Mail (`list_mailboxes`, `search_messages`, `read_message`, `read_thread` via `ConversationID`), Calendar (`list_calendars`, `list_events` with `olk:` folder IDs and Outlook recurrence expansion), Contacts (`search_contacts`, `get_contact`), and Tasks (`list_task_lists`, `list_tasks`).
+  - Runs all Win32 COM calls on bounded dedicated STA worker threads (15-second timeout, max 4 in-flight) with RAII `CoInitializeEx`/`CoUninitialize` and `EXCEPINFO` cleanup, non-destructive `CLSIDFromProgID` probing in `folio-mcp doctor`, bounded BFS folder discovery with `EntryID` cycle guards, deterministic non-zero `EntryID -> u32` UID mapping with bounded FIFO caching, OLE Automation `VT_DATE` conversion (filtering Outlook's `4501-01-01` sentinel), HTML prompt-injection stripping, and fail-closed rejection of read-only `olk:` IDs on write tools and non-Outlook accounts.
+- **Cross-Platform macOS & Windows Integration Test Coverage:**
+  - Live Windows COM `IDispatch` integration tests (`tests/windows.rs`, `#[cfg(target_os = "windows")]`) exercising `folio-mcp`'s real Win32 COM STA adapter end-to-end against an in-process `#[implement(IDispatch)]` mock Outlook object tree on `windows-latest` CI runners (verifying `VARIANT` BSTR/DATE/BOOL/I4/DISPATCH marshalling, `Sort` → `IncludeRecurrences` → `Restrict` ordering, `Count == i32::MAX` bounds, BFS cycle guards, and `doctor` diagnostics).
+  - Live macOS native runtime tests (`tests/macos.rs`, `#[cfg(target_os = "macos")]`) verifying non-blocking `EventKit` / `Contacts.framework` TCC probes, `folio-mcp doctor` checks, argument validation, and fail-closed unauthorized handling on `macos-latest`.
+  - Cross-platform compiled binary E2E suite (`tests/cross_platform_e2e.rs`) spawning the real `folio-mcp` executable across Linux, macOS, and Windows for `doctor`, `accounts`, `serve` stdio (including Windows `\r\n` framing), `serve --http` with `--http-token-file`, plus a real OS keyring (`secret set`/`delete`) + loopback CalDAV/CardDAV E2E test executed natively against macOS Keychain and Windows Credential Manager in CI.
+
 ## [0.6.0] - 2026-12-16
 
 ### Added

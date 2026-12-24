@@ -276,13 +276,13 @@ fn mail_tool_definitions(ro: &Value) -> Vec<Value> {
         }),
         json!({
             "name": "read_thread",
-            "description": "Read all messages in a Gmail thread by thread_id (X-GM-THRID) in chronological order (strictly read-only).",
+            "description": "Read all messages in an email thread or conversation by thread_id (Gmail X-GM-THRID, macOS Mail.app conversation_id, or Outlook ConversationID) in chronological order (strictly read-only).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "account": { "type": "string", "description": "Account ID or email address from list_accounts." },
                     "mailbox": { "type": "string", "description": "Mailbox name (defaults to INBOX)." },
-                    "thread_id": { "type": "string", "description": "Numeric Gmail thread_id (X-GM-THRID)." },
+                    "thread_id": { "type": "string", "description": "Thread or conversation ID from search_messages (Gmail X-GM-THRID, Mail.app conversation_id, or Outlook ConversationID)." },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "Maximum messages from the thread to return." }
                 },
                 "required": ["account", "thread_id"],

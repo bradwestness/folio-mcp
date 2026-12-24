@@ -21,6 +21,7 @@ Instead of setting up fragile cloud OAuth apps or pasting plaintext email passwo
 
 - **Zero-config Linux desktop accounts:** Auto-discovers Google, Nextcloud, Microsoft 365, and generic IMAP/CalDAV/CardDAV accounts already signed into **GNOME Online Accounts** (`org.gnome.OnlineAccounts` over D-Bus via pure-Rust `zbus`), with optional instant offline Calendar & Contacts queries via **Evolution Data Server** (`--eds` or `[discovery] evolution_data_server = true`).
 - **Native macOS backends:** Zero-config Calendar, Reminders, and Contacts discovery via **`EventKit`** and **`Contacts.framework`** (`macos_native`), plus an optional read-only **Apple Mail.app** `Envelope Index` + `.emlx` reader (`--macos-mail-app` or `[discovery] macos_mail_app = true`).
+- **Native Windows Classic Outlook COM backend:** Optional read-only local COM (`Outlook.Application`) adapter for Mail, Calendar, Contacts, and Tasks on Windows (`--windows-outlook` or `[discovery] windows_outlook = true`), alongside universal IMAP/CalDAV/CardDAV + Windows Credential Manager.
 - **Universal open-protocol core:** Works on any OS with manual accounts configured in `~/.config/folio-mcp/config.toml` and secrets stored safely in the native OS keyring (Linux Secret Service, macOS Keychain, Windows Credential Manager).
 - **Gmail-native IMAP search:** Uses `AUTHENTICATE XOAUTH2` and Gmail's `X-GM-RAW` / `X-GM-THRID` / `X-GM-LABELS` IMAP extensions when available, with standard IMAP `SEARCH` fallback for every other provider.
 - **Unified PIM toolset (11 read-only tools + 8 opt-in write tools):**
