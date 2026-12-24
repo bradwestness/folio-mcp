@@ -5,7 +5,6 @@
 
 use windows::Win32::System::Variant::VARIANT;
 
-use crate::error::Result;
 use crate::windows::dispatch::DispObject;
 use crate::windows::normalize_calendar::{RawOlkCalendar, RawOlkEvent};
 use crate::windows::normalize_contacts_tasks::{RawOlkContact, RawOlkTask, RawOlkTaskList};
@@ -53,12 +52,13 @@ pub struct DiscoveredFolder {
 
 /// Collects Outlook folders matching `target_item_type` (`DefaultItemType`) via a bounded
 /// breadth-first walk with `EntryID` cycle detection and a total visited-folder budget.
+#[must_use]
 pub fn collect_folders_by_type(
     namespace: &DispObject,
     target_item_type: i32,
-) -> Result<Vec<DiscoveredFolder>> {
+) -> Vec<DiscoveredFolder> {
     let Ok(roots_coll) = namespace.get_dispatch("Folders") else {
-        return Ok(Vec::new());
+        return Vec::new();
     };
     let root_count = roots_coll.get_i32("Count").unwrap_or(0);
     let root_cap = bounded_outlook_scan_cap(root_count, MAX_OUTLOOK_ROOT_STORES, 0);
@@ -87,7 +87,7 @@ pub fn collect_folders_by_type(
         visit_com_subfolders,
     );
 
-    Ok(walked
+    walked
         .into_iter()
         .map(|w| DiscoveredFolder {
             entry_id: w.entry_id,
@@ -96,7 +96,7 @@ pub fn collect_folders_by_type(
             store_name: w.store_name,
             folder: w.handle,
         })
-        .collect())
+        .collect()
 }
 
 fn visit_com_subfolders(
@@ -237,7 +237,7 @@ fn extract_attachments(item: &DispObject) -> Vec<RawOlkAttachment> {
     let Ok(atts) = item.get_dispatch("Attachments") else {
         return Vec::new();
     };
-    let count = atts.get_i32("Count").unwrap_or(0).max(0).min(64);
+    let count = atts.get_i32("Count").unwrap_or(0).clamp(0, 64);
     let mut out = Vec::new();
     for idx in 1..=count {
         let Ok(att) = atts.call_dispatch("Item", vec![VARIANT::from(idx)]) else {

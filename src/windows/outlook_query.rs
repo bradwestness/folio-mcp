@@ -45,7 +45,7 @@ const MAX_CONSECUTIVE_ITEM_ERRORS: usize = 16;
 /// Lists mail folders using an already-connected `Outlook.Application` [`DispObject`].
 pub fn list_mailboxes_with_app(app: &DispObject) -> Result<Vec<MailboxSummary>> {
     let ns = mapi_namespace(app)?;
-    let folders = discover_mail_folders(&ns)?;
+    let folders = discover_mail_folders(&ns);
     Ok(normalize_mailboxes(to_raw_mail_folders(&folders)))
 }
 
@@ -149,7 +149,7 @@ pub fn read_thread_with_app(
 /// Lists calendar folders using an already-connected `Outlook.Application` [`DispObject`].
 pub fn list_calendars_with_app(app: &DispObject) -> Result<Vec<CalendarSummary>> {
     let ns = mapi_namespace(app)?;
-    let folders = discover_typed_folders(&ns, OL_ITEM_TYPE_APPOINTMENT, OL_FOLDER_CALENDAR)?;
+    let folders = discover_typed_folders(&ns, OL_ITEM_TYPE_APPOINTMENT, OL_FOLDER_CALENDAR);
     Ok(normalize_calendars(to_raw_calendars(&folders)))
 }
 
@@ -166,7 +166,7 @@ pub fn list_events_with_app(
         return Ok(Vec::new());
     }
     let ns = mapi_namespace(app)?;
-    let folders = discover_typed_folders(&ns, OL_ITEM_TYPE_APPOINTMENT, OL_FOLDER_CALENDAR)?;
+    let folders = discover_typed_folders(&ns, OL_ITEM_TYPE_APPOINTMENT, OL_FOLDER_CALENDAR);
     let ids: Vec<String> = folders.iter().map(|f| f.entry_id.clone()).collect();
     let target = resolve_olk_target_id(&ids, calendar_id)?;
 
@@ -220,7 +220,7 @@ pub fn search_contacts_with_app(
         return Ok(Vec::new());
     }
     let ns = mapi_namespace(app)?;
-    let raw = collect_all_contacts(&ns)?;
+    let raw = collect_all_contacts(&ns);
     Ok(normalize_contacts_search(raw, query, limit, max_note_chars))
 }
 
@@ -231,7 +231,7 @@ pub fn get_contact_with_app(
     max_note_chars: usize,
 ) -> Result<ContactRecord> {
     let ns = mapi_namespace(app)?;
-    let raw = collect_all_contacts(&ns)?;
+    let raw = collect_all_contacts(&ns);
     find_olk_contact_exact(raw, contact_id, max_note_chars)
         .ok_or_else(|| FolioError::InvalidArgument(format!("contact '{contact_id}' not found")))
 }
@@ -239,7 +239,7 @@ pub fn get_contact_with_app(
 /// Lists task folders using an already-connected `Outlook.Application` [`DispObject`].
 pub fn list_task_lists_with_app(app: &DispObject) -> Result<Vec<TaskListSummary>> {
     let ns = mapi_namespace(app)?;
-    let folders = discover_typed_folders(&ns, OL_ITEM_TYPE_TASK, OL_FOLDER_TASKS)?;
+    let folders = discover_typed_folders(&ns, OL_ITEM_TYPE_TASK, OL_FOLDER_TASKS);
     Ok(normalize_task_lists(to_raw_task_lists(&folders)))
 }
 
@@ -255,7 +255,7 @@ pub fn list_tasks_with_app(
         return Ok(Vec::new());
     }
     let ns = mapi_namespace(app)?;
-    let folders = discover_typed_folders(&ns, OL_ITEM_TYPE_TASK, OL_FOLDER_TASKS)?;
+    let folders = discover_typed_folders(&ns, OL_ITEM_TYPE_TASK, OL_FOLDER_TASKS);
     let ids: Vec<String> = folders.iter().map(|f| f.entry_id.clone()).collect();
     let target = resolve_olk_target_id(&ids, list_id)?;
 
@@ -295,7 +295,7 @@ fn mapi_namespace(app: &DispObject) -> Result<DispObject> {
     app.call_dispatch("GetNamespace", vec![VARIANT::from("MAPI")])
 }
 
-fn discover_mail_folders(ns: &DispObject) -> Result<Vec<DiscoveredFolder>> {
+fn discover_mail_folders(ns: &DispObject) -> Vec<DiscoveredFolder> {
     discover_typed_folders(ns, OL_ITEM_TYPE_MAIL, OL_FOLDER_INBOX)
 }
 
@@ -303,8 +303,8 @@ fn discover_typed_folders(
     ns: &DispObject,
     item_type: i32,
     default_folder_const: i32,
-) -> Result<Vec<DiscoveredFolder>> {
-    let mut folders = collect_folders_by_type(ns, item_type)?;
+) -> Vec<DiscoveredFolder> {
+    let mut folders = collect_folders_by_type(ns, item_type);
     if folders.is_empty()
         && let Ok(def) = ns.call_dispatch(
             "GetDefaultFolder",
@@ -322,7 +322,7 @@ fn discover_typed_folders(
             folder: def,
         });
     }
-    Ok(folders)
+    folders
 }
 
 fn resolve_mail_folder(ns: &DispObject, requested: Option<&str>) -> Result<DiscoveredFolder> {
@@ -346,7 +346,7 @@ fn resolve_mail_folder(ns: &DispObject, requested: Option<&str>) -> Result<Disco
         });
     }
 
-    let folders = discover_mail_folders(ns)?;
+    let folders = discover_mail_folders(ns);
     folders
         .into_iter()
         .find(|f| f.path.eq_ignore_ascii_case(target) || f.name.eq_ignore_ascii_case(target))
@@ -405,8 +405,8 @@ fn scan_thread_folder(
     Ok(raw)
 }
 
-fn collect_all_contacts(ns: &DispObject) -> Result<Vec<RawOlkContact>> {
-    let folders = discover_typed_folders(ns, OL_ITEM_TYPE_CONTACT, OL_FOLDER_CONTACTS)?;
+fn collect_all_contacts(ns: &DispObject) -> Vec<RawOlkContact> {
+    let folders = discover_typed_folders(ns, OL_ITEM_TYPE_CONTACT, OL_FOLDER_CONTACTS);
     let mut raw = Vec::new();
     let mut scanned = 0usize;
     for folder in &folders {
@@ -425,7 +425,7 @@ fn collect_all_contacts(ns: &DispObject) -> Result<Vec<RawOlkContact>> {
             extract_raw_contact,
         );
     }
-    Ok(raw)
+    raw
 }
 
 fn scan_collection_items<T, F>(

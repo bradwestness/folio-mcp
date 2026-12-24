@@ -1391,8 +1391,9 @@ mod windows_com_runtime_tests {
         let capped =
             read_thread_with_app(&fx.app, "Inbox", "CONV-TARGET", 1, 4096).expect("capped");
         assert_eq!(capped.len(), 1);
-        assert!(
-            fx.match2.lock().expect("lock").prop_reads.is_empty(),
+        assert_eq!(
+            fx.match2.lock().expect("lock").prop_reads.len(),
+            0,
             "scan must stop after reaching max_matches without touching later items"
         );
     }

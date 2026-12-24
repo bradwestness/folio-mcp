@@ -65,7 +65,7 @@ impl ComStaGuard {
         } else {
             Err(FolioError::Backend(format!(
                 "COM STA initialization failed (HRESULT 0x{:08X})",
-                hr.0 as u32
+                hr.0.cast_unsigned()
             )))
         }
     }
@@ -124,11 +124,17 @@ impl DispObject {
         let wide = HSTRING::from(name);
         let name_ptr = PCWSTR(wide.as_ptr());
         let mut dispid: i32 = 0;
+        let iid_null = GUID::zeroed();
         // SAFETY: `name_ptr` points to a null-terminated UTF-16 `HSTRING` live across the call,
-        // `GUID::zeroed()` is `IID_NULL` as required by `GetIDsOfNames`, and `dispid` is writable.
+        // `iid_null` is `IID_NULL` as required by `GetIDsOfNames`, and `dispid` is writable.
         unsafe {
-            self.inner
-                .GetIDsOfNames(&GUID::zeroed(), &name_ptr, 1, LCID_EN_US, &mut dispid)
+            self.inner.GetIDsOfNames(
+                &raw const iid_null,
+                &raw const name_ptr,
+                1,
+                LCID_EN_US,
+                &raw mut dispid,
+            )
         }
         .map_err(|err| {
             let msg = sanitize_single_line(&err.message(), 160);
@@ -155,18 +161,19 @@ impl DispObject {
         };
         let mut excep = ExcepGuard::new();
         let mut arg_err: u32 = 0;
+        let iid_null = GUID::zeroed();
         // SAFETY: `params` pointers remain valid for the duration of `Invoke`, and `excep` is
         // owned and freed by `ExcepGuard`.
         unsafe {
             self.inner.Invoke(
                 dispid,
-                &GUID::zeroed(),
+                &raw const iid_null,
                 LCID_EN_US,
                 DISPATCH_PROPERTYPUT,
-                &params,
+                &raw const params,
                 None,
-                Some(&mut excep.0),
-                Some(&mut arg_err),
+                Some(&raw mut excep.0),
+                Some(&raw mut arg_err),
             )
         }
         .map_err(|err| format_invoke_error(name, &err, &excep))
@@ -198,18 +205,19 @@ impl DispObject {
         let mut result = VARIANT::default();
         let mut excep = ExcepGuard::new();
         let mut arg_err: u32 = 0;
+        let iid_null = GUID::zeroed();
         // SAFETY: `params`, `result`, `excep`, and `arg_err` are properly initialized and valid
         // for the full duration of `IDispatch::Invoke`.
         unsafe {
             self.inner.Invoke(
                 dispid,
-                &GUID::zeroed(),
+                &raw const iid_null,
                 LCID_EN_US,
                 flags,
-                &params,
-                Some(&mut result),
-                Some(&mut excep.0),
-                Some(&mut arg_err),
+                &raw const params,
+                Some(&raw mut result),
+                Some(&raw mut excep.0),
+                Some(&raw mut arg_err),
             )
         }
         .map_err(|err| format_invoke_error(name, &err, &excep))?;
@@ -347,7 +355,7 @@ pub fn connect_outlook_application() -> Result<DispObject> {
     let clsid = clsid_from_prog_id(OUTLOOK_PROG_ID)?;
     let mut active: Option<IUnknown> = None;
     // SAFETY: `clsid` is a valid GUID and `active` is an initialized `Option<IUnknown>` out-slot.
-    let active_res = unsafe { GetActiveObject(&clsid, None, &mut active) };
+    let active_res = unsafe { GetActiveObject(&raw const clsid, None, &raw mut active) };
     if active_res.is_ok()
         && let Some(unk) = active
         && let Ok(disp) = unk.cast::<IDispatch>()
@@ -357,8 +365,8 @@ pub fn connect_outlook_application() -> Result<DispObject> {
 
     // SAFETY: Caller has initialized COM STA via `ComStaGuard`; `clsid` was resolved from
     // `Outlook.Application`.
-    let disp: IDispatch =
-        unsafe { CoCreateInstance(&clsid, None, CLSCTX_LOCAL_SERVER) }.map_err(|err| {
+    let disp: IDispatch = unsafe { CoCreateInstance(&raw const clsid, None, CLSCTX_LOCAL_SERVER) }
+        .map_err(|err| {
             let msg = sanitize_single_line(&err.message(), 160);
             FolioError::Backend(format!(
                 "failed to connect to Outlook.Application COM: {msg}"
@@ -440,6 +448,6 @@ fn format_invoke_error(name: &str, err: &windows::core::Error, excep: &ExcepGuar
     let msg = sanitize_single_line(&err.message(), 160);
     FolioError::Backend(format!(
         "Outlook COM '{name}' failed (0x{:08X}): {msg}",
-        err.code().0 as u32
+        err.code().0.cast_unsigned()
     ))
 }
