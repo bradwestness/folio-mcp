@@ -757,6 +757,7 @@ mod windows_com_runtime_tests {
         prop_reads: Vec<String>,
     }
 
+    #[allow(clippy::inline_always)]
     #[implement(IDispatch)]
     struct MockDisp {
         state: MockNode,
@@ -952,11 +953,7 @@ mod windows_com_runtime_tests {
             }
             _ => {
                 guard.prop_reads.push(member.to_string());
-                Ok(guard
-                    .props
-                    .get(member)
-                    .map(MockVal::to_variant)
-                    .unwrap_or_default())
+                Ok(guard.props.get(member).map_or_default(MockVal::to_variant))
             }
         }
     }
