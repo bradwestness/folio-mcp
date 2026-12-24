@@ -1,8 +1,8 @@
 //! Unified cross-platform account discovery and credential resolution.
 //!
-//! Merges OS-native account brokers (GNOME Online Accounts and EDS on Linux, EventKit,
-//! Contacts, and Mail.app on macOS, and optional Classic Outlook COM on Windows) with
-//! manually configured accounts.
+//! Merges OS-native account brokers (GNOME Online Accounts, EDS, and KDE KAccounts/Akonadi
+//! on Linux, EventKit, Contacts, and Mail.app on macOS, and optional Classic Outlook COM
+//! on Windows) with manually configured accounts.
 
 mod dispatch;
 mod dispatch_mail_tasks;
@@ -31,6 +31,8 @@ pub(crate) enum DiscoveredAccount {
     Goa(goa::GoaAccountRecord),
     #[cfg(target_os = "linux")]
     EdsLocal(AccountSummary),
+    #[cfg(target_os = "linux")]
+    Kde(Box<crate::kde::KdeAccountRecord>),
     #[cfg(target_os = "macos")]
     MacosNative(AccountSummary),
     #[cfg(target_os = "macos")]
@@ -47,6 +49,8 @@ impl DiscoveredAccount {
             Self::Goa(rec) => rec.summary.clone(),
             #[cfg(target_os = "linux")]
             Self::EdsLocal(summary) => summary.clone(),
+            #[cfg(target_os = "linux")]
+            Self::Kde(rec) => rec.summary.clone(),
             #[cfg(target_os = "macos")]
             Self::MacosNative(summary) | Self::MacosMailApp(summary) => summary.clone(),
             #[cfg(target_os = "windows")]
@@ -88,6 +92,8 @@ impl AccountManager {
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => goa::resolve_imap(&rec).await,
             #[cfg(target_os = "linux")]
+            DiscoveredAccount::Kde(rec) => crate::kde::resolve_imap(&rec).await,
+            #[cfg(target_os = "linux")]
             DiscoveredAccount::EdsLocal(summary) => Err(FolioError::UnsupportedCapability {
                 account: summary.id,
                 capability: "mail",
@@ -114,6 +120,8 @@ impl AccountManager {
         match account {
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => goa::resolve_smtp(&rec).await,
+            #[cfg(target_os = "linux")]
+            DiscoveredAccount::Kde(rec) => crate::kde::resolve_smtp(&rec).await,
             #[cfg(target_os = "linux")]
             DiscoveredAccount::EdsLocal(summary) => Err(FolioError::UnsupportedCapability {
                 account: summary.id,
@@ -154,6 +162,8 @@ impl AccountManager {
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => goa::resolve_caldav(&rec).await,
             #[cfg(target_os = "linux")]
+            DiscoveredAccount::Kde(rec) => crate::kde::resolve_caldav(&rec).await,
+            #[cfg(target_os = "linux")]
             DiscoveredAccount::EdsLocal(summary) => Err(FolioError::UnsupportedCapability {
                 account: summary.id,
                 capability: "CalDAV",
@@ -181,6 +191,8 @@ impl AccountManager {
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => goa::resolve_carddav(&rec).await,
             #[cfg(target_os = "linux")]
+            DiscoveredAccount::Kde(rec) => crate::kde::resolve_carddav(&rec).await,
+            #[cfg(target_os = "linux")]
             DiscoveredAccount::EdsLocal(summary) => Err(FolioError::UnsupportedCapability {
                 account: summary.id,
                 capability: "CardDAV",
@@ -207,6 +219,8 @@ impl AccountManager {
         match account {
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => goa::resolve_tasks(&rec).await,
+            #[cfg(target_os = "linux")]
+            DiscoveredAccount::Kde(rec) => crate::kde::resolve_tasks(&rec).await,
             #[cfg(target_os = "linux")]
             DiscoveredAccount::EdsLocal(summary) => Err(FolioError::UnsupportedCapability {
                 account: summary.id,
@@ -315,6 +329,18 @@ impl AccountManager {
                 .is_account_allowed(&summary.id, summary.email.as_deref())
         {
             results.push(DiscoveredAccount::EdsLocal(summary));
+        }
+
+        if self.config.discovery.kde_accounts {
+            for rec in crate::kde::discover_accounts() {
+                if self
+                    .config
+                    .discovery
+                    .is_account_allowed(&rec.summary.id, rec.summary.email.as_deref())
+                {
+                    results.push(DiscoveredAccount::Kde(Box::new(rec)));
+                }
+            }
         }
     }
 

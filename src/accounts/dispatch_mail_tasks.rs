@@ -37,6 +37,11 @@ impl AccountManager {
                 let ep = crate::accounts::goa::resolve_imap(&rec).await?;
                 mail::list_mailboxes(&ep).await
             }
+            #[cfg(target_os = "linux")]
+            DiscoveredAccount::Kde(rec) => {
+                let ep = crate::kde::resolve_imap(&rec).await?;
+                mail::list_mailboxes(&ep).await
+            }
             DiscoveredAccount::Manual(cfg) => {
                 let ep = crate::accounts::manual::resolve_manual_imap(&cfg).await?;
                 mail::list_mailboxes(&ep).await
@@ -75,6 +80,11 @@ impl AccountManager {
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => {
                 let ep = crate::accounts::goa::resolve_imap(&rec).await?;
+                mail::search_messages(&ep, query, limit).await
+            }
+            #[cfg(target_os = "linux")]
+            DiscoveredAccount::Kde(rec) => {
+                let ep = crate::kde::resolve_imap(&rec).await?;
                 mail::search_messages(&ep, query, limit).await
             }
             DiscoveredAccount::Manual(cfg) => {
@@ -116,6 +126,11 @@ impl AccountManager {
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => {
                 let ep = crate::accounts::goa::resolve_imap(&rec).await?;
+                mail::read_message(&ep, mailbox, uid, max_body_chars).await
+            }
+            #[cfg(target_os = "linux")]
+            DiscoveredAccount::Kde(rec) => {
+                let ep = crate::kde::resolve_imap(&rec).await?;
                 mail::read_message(&ep, mailbox, uid, max_body_chars).await
             }
             DiscoveredAccount::Manual(cfg) => {
@@ -161,6 +176,11 @@ impl AccountManager {
                 let ep = crate::accounts::goa::resolve_imap(&rec).await?;
                 mail::read_thread(&ep, mailbox, thread_id, limit, max_body_chars).await
             }
+            #[cfg(target_os = "linux")]
+            DiscoveredAccount::Kde(rec) => {
+                let ep = crate::kde::resolve_imap(&rec).await?;
+                mail::read_thread(&ep, mailbox, thread_id, limit, max_body_chars).await
+            }
             DiscoveredAccount::Manual(cfg) => {
                 let ep = crate::accounts::manual::resolve_manual_imap(&cfg).await?;
                 mail::read_thread(&ep, mailbox, thread_id, limit, max_body_chars).await
@@ -199,6 +219,11 @@ impl AccountManager {
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => {
                 let (ep, is_google) = crate::accounts::goa::resolve_tasks(&rec).await?;
+                tasks::list_task_lists(&ep, is_google).await
+            }
+            #[cfg(target_os = "linux")]
+            DiscoveredAccount::Kde(rec) => {
+                let (ep, is_google) = crate::kde::resolve_tasks(&rec).await?;
                 tasks::list_task_lists(&ep, is_google).await
             }
             DiscoveredAccount::Manual(cfg) => {
@@ -271,16 +296,7 @@ impl AccountManager {
             }),
             #[cfg(target_os = "linux")]
             DiscoveredAccount::Goa(rec) => {
-                if is_ek_id {
-                    return Err(FolioError::InvalidArgument(
-                        "'ek:' task list IDs are only supported on macos_native".into(),
-                    ));
-                }
-                if is_olk_id {
-                    return Err(FolioError::InvalidArgument(
-                        "'olk:' task list IDs are only supported on windows_outlook".into(),
-                    ));
-                }
+                reject_native_task_list_id("GOA", is_ek_id, is_olk_id)?;
                 let (ep, is_google) = crate::accounts::goa::resolve_tasks(&rec).await?;
                 tasks::list_tasks(
                     &ep,
@@ -292,17 +308,22 @@ impl AccountManager {
                 )
                 .await
             }
+            #[cfg(target_os = "linux")]
+            DiscoveredAccount::Kde(rec) => {
+                reject_native_task_list_id("KDE", is_ek_id, is_olk_id)?;
+                let (ep, is_google) = crate::kde::resolve_tasks(&rec).await?;
+                tasks::list_tasks(
+                    &ep,
+                    is_google,
+                    trimmed_list_id,
+                    include_completed,
+                    limit,
+                    max_body_chars,
+                )
+                .await
+            }
             DiscoveredAccount::Manual(cfg) => {
-                if is_ek_id {
-                    return Err(FolioError::InvalidArgument(
-                        "manual CalDAV accounts do not support 'ek:' task list IDs".into(),
-                    ));
-                }
-                if is_olk_id {
-                    return Err(FolioError::InvalidArgument(
-                        "manual CalDAV accounts do not support 'olk:' task list IDs".into(),
-                    ));
-                }
+                reject_native_task_list_id("manual CalDAV", is_ek_id, is_olk_id)?;
                 let ep = crate::accounts::manual::resolve_manual_caldav(&cfg).await?;
                 tasks::list_tasks(
                     &ep,
@@ -316,4 +337,18 @@ impl AccountManager {
             }
         }
     }
+}
+
+fn reject_native_task_list_id(label: &str, is_ek_id: bool, is_olk_id: bool) -> Result<()> {
+    if is_ek_id {
+        return Err(FolioError::InvalidArgument(format!(
+            "{label} accounts do not support 'ek:' task list IDs"
+        )));
+    }
+    if is_olk_id {
+        return Err(FolioError::InvalidArgument(format!(
+            "{label} accounts do not support 'olk:' task list IDs"
+        )));
+    }
+    Ok(())
 }

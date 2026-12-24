@@ -12,6 +12,10 @@ pub enum AccountSource {
     GnomeOnlineAccounts,
     /// Discovered from Linux Evolution Data Server (EDS) over D-Bus.
     EvolutionDataServer,
+    /// Discovered from KDE `KAccounts` (`libaccounts-glib/accounts.db` + `signond` D-Bus).
+    KdeKAccounts,
+    /// Discovered from KDE Akonadi resource `KConfig` files + `KWallet` D-Bus.
+    KdeAkonadi,
     /// Discovered natively on macOS via `EventKit` (Calendar & Reminders) and `Contacts.framework`.
     MacosNative,
     /// Read-only local macOS Apple Mail.app (`Envelope Index` + `.emlx`) store.

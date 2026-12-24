@@ -50,6 +50,14 @@ Discovered accounts (2):
 
 > **Note:** GNOME Online Accounts stores refresh tokens in your unlocked desktop keyring (`oo7-daemon` / `gnome-keyring`). After a cold reboot, log into your desktop session once to unlock the keyring; once unlocked, token refresh continues working even while your screen is locked.
 
+## Linux (KDE Plasma KAccounts & Akonadi — Zero Config)
+
+On KDE Plasma desktops, `folio-mcp` automatically discovers accounts from both **KDE Online Accounts (`KAccounts`)** (`~/.config/libaccounts-glib/accounts.db` with on-demand `signond` D-Bus auth using `NoUserInteractionPolicy`) and **Akonadi** (`akonadi_imap_resource_*rc`, `akonadi_davgroupware_resource_*rc`, `mailtransports` with non-blocking `KWallet 6/5` D-Bus lookup).
+
+- Enabled by default (`[discovery] kde_accounts = true`) and exits immediately with zero overhead on non-KDE systems.
+- Strictly non-blocking: locked `KWallet` wallets and expired `signond` tokens fail cleanly with a diagnostic message instead of popping up GUI unlock or browser dialogs.
+- Check status anytime with `folio-mcp doctor` (reports discovered KDE accounts and `KWallet` open/locked state without printing secrets).
+
 ## macOS (EventKit, Contacts.framework, and Optional Mail.app)
 
 On macOS, `folio-mcp` automatically discovers Calendar, Reminders, and Contacts via `EventKit` and `Contacts.framework` (`macos_native`, enabled by default) once you grant permission in **System Settings → Privacy & Security**. For read-only local Apple Mail.app access (`Envelope Index` + `.emlx`), opt in via `--macos-mail-app` or `[discovery] macos_mail_app = true` (requires Full Disk Access).

@@ -345,6 +345,7 @@ async fn config_defaults_and_mcp_reject_olk_ids_on_manual_accounts_and_writes() 
         discovery: DiscoveryConfig {
             gnome_online_accounts: false,
             evolution_data_server: false,
+            kde_accounts: false,
             macos_native: false,
             macos_mail_app: false,
             windows_outlook: false,
@@ -415,6 +416,7 @@ async fn mcp_read_thread_accepts_outlook_conversation_id_past_arg_validation() {
         discovery: DiscoveryConfig {
             gnome_online_accounts: false,
             evolution_data_server: false,
+            kde_accounts: false,
             macos_native: false,
             macos_mail_app: false,
             windows_outlook: false,
