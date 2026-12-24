@@ -944,6 +944,7 @@ dependencies = [
  "uuid",
  "webpki-roots",
  "windows",
+ "windows-core 0.101.0",
  "wiremock",
  "zbus 6.6.0",
 ]

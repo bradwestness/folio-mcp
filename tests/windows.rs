@@ -1580,28 +1580,28 @@ mod windows_com_runtime_tests {
         let _sta = ComStaGuard::init().expect("COM STA init");
         let (empty_folders, _) = MockDisp::collection(Vec::new());
 
-        let (cycle_a, cycle_a_state) = MockDisp::from_props_shared(vec![
+        let (cycle_a, first_cycle_state) = MockDisp::from_props_shared(vec![
             ("Name", MockVal::Str("CycleA".into())),
             ("EntryID", MockVal::Str("CYCLE-A".into())),
             ("DefaultItemType", MockVal::I32(0)),
         ]);
-        let (cycle_b, cycle_b_state) = MockDisp::from_props_shared(vec![
+        let (cycle_b, second_cycle_state) = MockDisp::from_props_shared(vec![
             ("Name", MockVal::Str("CycleB".into())),
             ("EntryID", MockVal::Str("CYCLE-B".into())),
             ("DefaultItemType", MockVal::I32(0)),
         ]);
-        let (a_children, a_children_state) = MockDisp::collection(vec![cycle_b]);
-        let (b_children, b_children_state) = MockDisp::collection(vec![cycle_a.clone()]);
-        cycle_a_state
+        let (first_children, first_children_state) = MockDisp::collection(vec![cycle_b]);
+        let (second_children, second_children_state) = MockDisp::collection(vec![cycle_a.clone()]);
+        first_cycle_state
             .lock()
             .expect("lock")
             .props
-            .insert("folders".into(), MockVal::Disp(a_children));
-        cycle_b_state
+            .insert("folders".into(), MockVal::Disp(first_children));
+        second_cycle_state
             .lock()
             .expect("lock")
             .props
-            .insert("folders".into(), MockVal::Disp(b_children));
+            .insert("folders".into(), MockVal::Disp(second_children));
 
         let (wide_parents, child_states) = build_mock_wide_mail_parents(&empty_folders);
         let cal_folder = MockDisp::from_props(vec![
@@ -1633,8 +1633,8 @@ mod windows_com_runtime_tests {
         assert_eq!(calendars[0].id, "olk:FOLDER-CAL");
 
         let total_probes: usize = store_subfolders_state.lock().expect("lock").item_calls
-            + a_children_state.lock().expect("lock").item_calls
-            + b_children_state.lock().expect("lock").item_calls
+            + first_children_state.lock().expect("lock").item_calls
+            + second_children_state.lock().expect("lock").item_calls
             + child_states
                 .iter()
                 .map(|s| s.lock().expect("lock").item_calls)
@@ -1649,7 +1649,7 @@ mod windows_com_runtime_tests {
         assert!(mailboxes.iter().any(|m| m.name == "CycleA/CycleB"));
         assert!(!mailboxes.iter().any(|m| m.name.contains("CycleB/CycleA")));
 
-        cycle_a_state.lock().expect("lock").props.clear();
-        cycle_b_state.lock().expect("lock").props.clear();
+        first_cycle_state.lock().expect("lock").props.clear();
+        second_cycle_state.lock().expect("lock").props.clear();
     }
 }
