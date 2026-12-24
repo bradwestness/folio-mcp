@@ -50,6 +50,14 @@ Discovered accounts (2):
 
 > **Note:** GNOME Online Accounts stores refresh tokens in your unlocked desktop keyring (`oo7-daemon` / `gnome-keyring`). After a cold reboot, log into your desktop session once to unlock the keyring; once unlocked, token refresh continues working even while your screen is locked.
 
+## macOS (EventKit, Contacts.framework, and Optional Mail.app)
+
+On macOS, `folio-mcp` automatically discovers Calendar, Reminders, and Contacts via `EventKit` and `Contacts.framework` (`macos_native`, enabled by default) once you grant permission in **System Settings → Privacy & Security**. For read-only local Apple Mail.app access (`Envelope Index` + `.emlx`), opt in via `--macos-mail-app` or `[discovery] macos_mail_app = true` (requires Full Disk Access).
+
+## Windows (Credential Manager and Optional Classic Outlook COM)
+
+Manual IMAP, CalDAV, and CardDAV accounts work out of the box on Windows using `%APPDATA%\folio-mcp\config.toml` and **Windows Credential Manager** (`folio-mcp secret set`). If you use **Classic Outlook for Windows**, you can also opt into the strictly read-only local COM adapter (`windows_outlook`) via `--windows-outlook` or `[discovery] windows_outlook = true` to query Mail, Calendar (`olk:` IDs), Contacts, and Tasks without storing any extra credentials.
+
 ## Cross-Platform Manual Accounts (Linux, macOS, Windows)
 
 You can connect any standard IMAP, CalDAV, or CardDAV provider (Fastmail, iCloud, Nextcloud, Radicale, Proton Bridge, Dovecot) on any OS using `~/.config/folio-mcp/config.toml` (macOS: `~/Library/Application Support/folio-mcp/config.toml`, Windows: `%APPDATA%\folio-mcp\config.toml`).

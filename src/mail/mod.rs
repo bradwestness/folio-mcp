@@ -257,9 +257,12 @@ pub async fn read_thread_with_roots(
 ) -> Result<Vec<MessageDetail>> {
     validate_mailbox_name(mailbox)?;
     let cleaned_id = thread_id.trim();
-    if cleaned_id.is_empty() || !cleaned_id.chars().all(|c| c.is_ascii_digit()) {
+    if cleaned_id.is_empty()
+        || !cleaned_id.bytes().all(|b| b.is_ascii_digit())
+        || cleaned_id.parse::<u64>().ok().is_none_or(|val| val == 0)
+    {
         return Err(FolioError::InvalidArgument(
-            "thread_id must be a numeric Gmail thread ID (X-GM-THRID)".into(),
+            "thread_id must be a non-zero numeric Gmail thread ID (X-GM-THRID)".into(),
         ));
     }
 

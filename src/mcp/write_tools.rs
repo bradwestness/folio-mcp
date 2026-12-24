@@ -22,6 +22,7 @@ use crate::mcp::args::{
 };
 pub use crate::mcp::write_schemas::write_tool_definitions;
 use crate::tasks::write::{self as tasks_write, NewTask};
+use crate::windows::has_olk_id_prefix;
 
 /// Maximum byte length for free-form write text fields (`description`, `note`, `notes`).
 const MAX_WRITE_TEXT_ARG_BYTES: usize = 64 * 1024;
@@ -232,6 +233,12 @@ fn reject_eds_write_calendar_id(calendar_id: Option<&str>) -> Result<()> {
                 .into(),
         ));
     }
+    if calendar_id.is_some_and(has_olk_id_prefix) {
+        return Err(FolioError::InvalidArgument(
+            "calendar writes require a CalDAV calendar URL (or omit calendar_id for the primary calendar); 'olk:' IDs are read-only Windows Outlook identifiers"
+                .into(),
+        ));
+    }
     Ok(())
 }
 
@@ -239,6 +246,12 @@ fn reject_ek_write_list_id(list_id: Option<&str>) -> Result<()> {
     if list_id.is_some_and(has_ek_id_prefix) {
         return Err(FolioError::InvalidArgument(
             "task writes require a Google Tasks or CalDAV list ID; 'ek:' IDs are read-only macOS EventKit identifiers"
+                .into(),
+        ));
+    }
+    if list_id.is_some_and(has_olk_id_prefix) {
+        return Err(FolioError::InvalidArgument(
+            "task writes require a Google Tasks or CalDAV list ID; 'olk:' IDs are read-only Windows Outlook identifiers"
                 .into(),
         ));
     }

@@ -83,6 +83,7 @@ fn base_config(writes: WritesConfig) -> AppConfig {
             evolution_data_server: false,
             macos_native: false,
             macos_mail_app: false,
+            windows_outlook: false,
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },

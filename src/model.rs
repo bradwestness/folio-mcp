@@ -16,6 +16,8 @@ pub enum AccountSource {
     MacosNative,
     /// Read-only local macOS Apple Mail.app (`Envelope Index` + `.emlx`) store.
     MacosMailApp,
+    /// Optional read-only local Windows Classic Outlook COM (`Outlook.Application`) adapter.
+    WindowsOutlook,
     /// Configured manually in `~/.config/folio-mcp/config.toml`.
     ManualConfig,
 }

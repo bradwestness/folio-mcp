@@ -4,8 +4,8 @@ This is a forward-looking roadmap in **Now / Next / Later** order. Completed wor
 
 ## Now
 
-- **Windows Classic Outlook COM Backend** — Optional local COM adapter on Windows alongside universal IMAP/CalDAV/CardDAV + Windows Credential Manager.
+- **KDE Akonadi / KAccounts Discovery** — Native Linux KDE Plasma account auto-discovery alongside GNOME Online Accounts.
 
 ## Next
 
-- **KDE Akonadi / KAccounts Discovery** — Native Linux KDE Plasma account auto-discovery alongside GNOME Online Accounts.
+- **Windows New Outlook / Microsoft Graph Local Broker Investigation** — Evaluate read-only discovery options for Windows systems without Classic Outlook installed (alongside universal IMAP/CalDAV/CardDAV + Windows Credential Manager).

@@ -1,7 +1,8 @@
 //! Unified cross-platform account discovery and credential resolution.
 //!
-//! Merges OS-native account brokers (GNOME Online Accounts on Linux; future EventKit/Contacts
-//! on macOS and Outlook/Credential Manager on Windows) with manually configured accounts.
+//! Merges OS-native account brokers (GNOME Online Accounts and EDS on Linux, EventKit,
+//! Contacts, and Mail.app on macOS, and optional Classic Outlook COM on Windows) with
+//! manually configured accounts.
 
 mod dispatch;
 mod dispatch_mail_tasks;
@@ -34,6 +35,8 @@ pub(crate) enum DiscoveredAccount {
     MacosNative(AccountSummary),
     #[cfg(target_os = "macos")]
     MacosMailApp(AccountSummary),
+    #[cfg(target_os = "windows")]
+    WindowsOutlook(AccountSummary),
     Manual(ManualAccountConfig),
 }
 
@@ -46,6 +49,8 @@ impl DiscoveredAccount {
             Self::EdsLocal(summary) => summary.clone(),
             #[cfg(target_os = "macos")]
             Self::MacosNative(summary) | Self::MacosMailApp(summary) => summary.clone(),
+            #[cfg(target_os = "windows")]
+            Self::WindowsOutlook(summary) => summary.clone(),
             Self::Manual(cfg) => manual_summary(cfg),
         }
     }
@@ -94,6 +99,11 @@ impl AccountManager {
                     capability: "IMAP",
                 })
             }
+            #[cfg(target_os = "windows")]
+            DiscoveredAccount::WindowsOutlook(summary) => Err(FolioError::UnsupportedCapability {
+                account: summary.id,
+                capability: "IMAP",
+            }),
             DiscoveredAccount::Manual(cfg) => resolve_manual_imap(&cfg).await,
         }
     }
@@ -116,6 +126,11 @@ impl AccountManager {
                     capability: "smtp",
                 })
             }
+            #[cfg(target_os = "windows")]
+            DiscoveredAccount::WindowsOutlook(summary) => Err(FolioError::UnsupportedCapability {
+                account: summary.id,
+                capability: "smtp",
+            }),
             DiscoveredAccount::Manual(cfg) => resolve_manual_smtp(&cfg).await,
         }
     }
@@ -150,6 +165,11 @@ impl AccountManager {
                     capability: "CalDAV",
                 })
             }
+            #[cfg(target_os = "windows")]
+            DiscoveredAccount::WindowsOutlook(summary) => Err(FolioError::UnsupportedCapability {
+                account: summary.id,
+                capability: "CalDAV",
+            }),
             DiscoveredAccount::Manual(cfg) => resolve_manual_caldav(&cfg).await,
         }
     }
@@ -172,6 +192,11 @@ impl AccountManager {
                     capability: "CardDAV",
                 })
             }
+            #[cfg(target_os = "windows")]
+            DiscoveredAccount::WindowsOutlook(summary) => Err(FolioError::UnsupportedCapability {
+                account: summary.id,
+                capability: "CardDAV",
+            }),
             DiscoveredAccount::Manual(cfg) => resolve_manual_carddav(&cfg).await,
         }
     }
@@ -194,6 +219,11 @@ impl AccountManager {
                     capability: "tasks writes",
                 })
             }
+            #[cfg(target_os = "windows")]
+            DiscoveredAccount::WindowsOutlook(summary) => Err(FolioError::UnsupportedCapability {
+                account: summary.id,
+                capability: "tasks writes",
+            }),
             DiscoveredAccount::Manual(cfg) => Ok((resolve_manual_caldav(&cfg).await?, false)),
         }
     }
@@ -212,8 +242,27 @@ impl AccountManager {
     )]
     async fn discover_all(&self) -> Vec<DiscoveredAccount> {
         let mut results = Vec::new();
-
         #[cfg(target_os = "linux")]
+        self.discover_linux_accounts(&mut results).await;
+        #[cfg(target_os = "macos")]
+        self.discover_macos_accounts(&mut results);
+        #[cfg(target_os = "windows")]
+        self.discover_windows_accounts(&mut results);
+
+        for manual in &self.config.accounts {
+            if self
+                .config
+                .discovery
+                .is_account_allowed(&manual.id, manual.email.as_deref())
+            {
+                results.push(DiscoveredAccount::Manual(manual.clone()));
+            }
+        }
+        results
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn discover_linux_accounts(&self, results: &mut Vec<DiscoveredAccount>) {
         let eds_catalog = if self.config.discovery.evolution_data_server {
             match crate::eds::discover_catalog().await {
                 Ok(cat) => Some(cat),
@@ -226,7 +275,6 @@ impl AccountManager {
             None
         };
 
-        #[cfg(target_os = "linux")]
         if self.config.discovery.gnome_online_accounts {
             match goa::discover_accounts().await {
                 Ok(goa_accounts) => {
@@ -258,7 +306,6 @@ impl AccountManager {
             }
         }
 
-        #[cfg(target_os = "linux")]
         if let Some(summary) = eds_catalog
             .as_ref()
             .and_then(crate::eds::local_account_summary)
@@ -269,44 +316,48 @@ impl AccountManager {
         {
             results.push(DiscoveredAccount::EdsLocal(summary));
         }
+    }
 
-        #[cfg(target_os = "macos")]
-        {
-            if self.config.discovery.macos_native {
-                let status = crate::macos::probe_native_status();
-                if let Some(summary) = crate::macos::native_account_summary(&status)
-                    && self
-                        .config
-                        .discovery
-                        .is_account_allowed(&summary.id, summary.email.as_deref())
-                {
-                    results.push(DiscoveredAccount::MacosNative(summary));
-                }
-            }
-            if self.config.discovery.macos_mail_app
-                && crate::macos::mail_app::MailAppStore::discover_default().is_ok()
-            {
-                let summary = crate::macos::mail_app_account_summary();
-                if self
+    #[cfg(target_os = "macos")]
+    fn discover_macos_accounts(&self, results: &mut Vec<DiscoveredAccount>) {
+        if self.config.discovery.macos_native {
+            let status = crate::macos::probe_native_status();
+            if let Some(summary) = crate::macos::native_account_summary(&status)
+                && self
                     .config
                     .discovery
                     .is_account_allowed(&summary.id, summary.email.as_deref())
-                {
-                    results.push(DiscoveredAccount::MacosMailApp(summary));
-                }
+            {
+                results.push(DiscoveredAccount::MacosNative(summary));
             }
         }
-
-        for manual in &self.config.accounts {
+        if self.config.discovery.macos_mail_app
+            && crate::macos::mail_app::MailAppStore::discover_default().is_ok()
+        {
+            let summary = crate::macos::mail_app_account_summary();
             if self
                 .config
                 .discovery
-                .is_account_allowed(&manual.id, manual.email.as_deref())
+                .is_account_allowed(&summary.id, summary.email.as_deref())
             {
-                results.push(DiscoveredAccount::Manual(manual.clone()));
+                results.push(DiscoveredAccount::MacosMailApp(summary));
             }
         }
+    }
 
-        results
+    #[cfg(target_os = "windows")]
+    fn discover_windows_accounts(&self, results: &mut Vec<DiscoveredAccount>) {
+        if self.config.discovery.windows_outlook
+            && crate::windows::probe_outlook_status().is_available()
+        {
+            let summary = crate::windows::outlook_account_summary();
+            if self
+                .config
+                .discovery
+                .is_account_allowed(&summary.id, summary.email.as_deref())
+            {
+                results.push(DiscoveredAccount::WindowsOutlook(summary));
+            }
+        }
     }
 }

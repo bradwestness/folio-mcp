@@ -512,6 +512,7 @@ async fn config_defaults_and_mcp_reject_ek_ids_on_manual_accounts_and_writes() {
             evolution_data_server: false,
             macos_native: false,
             macos_mail_app: false,
+            windows_outlook: false,
             allow_accounts: Vec::new(),
             deny_accounts: Vec::new(),
         },
@@ -567,5 +568,104 @@ async fn config_defaults_and_mcp_reject_ek_ids_on_manual_accounts_and_writes() {
             text.contains("ek:"),
             "reply {idx} missing ek: detail: {text}"
         );
+    }
+}
+
+/// Real macOS runtime integration tests exercising live `objc2-event-kit`, `objc2-contacts`,
+/// non-blocking TCC probes, `AccountManager::doctor()`, and native APFS/Darwin Mail.app paths.
+/// Runs natively on `macos-latest` in GitHub Actions CI.
+#[cfg(target_os = "macos")]
+mod macos_native_runtime_tests {
+    use std::time::{Duration, Instant};
+
+    use folio_mcp::accounts::AccountManager;
+    use folio_mcp::config::{AppConfig, DiscoveryConfig, HttpConfig, SafetyConfig, WritesConfig};
+    use folio_mcp::error::FolioError;
+    use folio_mcp::macos::{contacts, eventkit, native_account_summary, probe_native_status};
+
+    #[tokio::test]
+    async fn macos_tcc_probes_are_non_blocking_and_doctor_reports_native_checks() {
+        let started = Instant::now();
+        let status = probe_native_status();
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "TCC status probes must be non-blocking (elapsed: {:?})",
+            started.elapsed()
+        );
+        assert_ne!(status.calendar.doctor_label(), "");
+        assert_ne!(status.reminders.doctor_label(), "");
+        assert_ne!(status.contacts.doctor_label(), "");
+
+        let manager = AccountManager::new(AppConfig {
+            safety: SafetyConfig::default(),
+            writes: WritesConfig::default(),
+            discovery: DiscoveryConfig {
+                macos_native: true,
+                macos_mail_app: true,
+                ..DiscoveryConfig::default()
+            },
+            http: HttpConfig::default(),
+            accounts: Vec::new(),
+        });
+        let report = manager.doctor().await;
+        assert_eq!(report.os, "macos");
+        for expected in [
+            "macOS Calendar (EventKit)",
+            "macOS Reminders (EventKit)",
+            "macOS Contacts (Contacts.framework)",
+            "macOS Mail.app (Envelope Index)",
+        ] {
+            assert!(
+                report.checks.iter().any(|(name, _)| name == expected),
+                "missing doctor check '{expected}' in {:?}",
+                report.checks
+            );
+        }
+
+        let accounts = manager.list_accounts().await.expect("list_accounts");
+        let has_native = accounts.iter().any(|a| a.id == "macos_native");
+        assert_eq!(has_native, native_account_summary(&status).is_some());
+    }
+
+    #[tokio::test]
+    async fn macos_eventkit_and_contacts_validate_args_and_fail_cleanly_without_tcc() {
+        // Argument validation must fail cleanly with InvalidArgument before touching TCC.
+        let bad_window =
+            eventkit::list_events(None, Some("2026-12-10"), Some("2026-12-08"), 10, 1024)
+                .await
+                .expect_err("inverted window must fail");
+        assert!(matches!(bad_window, FolioError::InvalidArgument(_)));
+
+        let empty_contact = contacts::get_contact("   ", 1024)
+            .await
+            .expect_err("empty contact_id must fail");
+        assert!(matches!(empty_contact, FolioError::InvalidArgument(_)));
+
+        // Live EventKit / Contacts calls on headless macOS runners must complete quickly
+        // without hanging on a GUI TCC dialog (returning Ok if authorized or clean Backend error).
+        let status = probe_native_status();
+        let cal_res = eventkit::list_calendars().await;
+        if !status.calendar.is_readable() {
+            assert!(
+                matches!(cal_res, Err(FolioError::Backend(_))),
+                "expected clean Backend error when Calendar TCC not granted, got: {cal_res:?}"
+            );
+        }
+
+        let rem_res = eventkit::list_task_lists().await;
+        if !status.reminders.is_readable() {
+            assert!(
+                matches!(rem_res, Err(FolioError::Backend(_))),
+                "expected clean Backend error when Reminders TCC not granted, got: {rem_res:?}"
+            );
+        }
+
+        let contacts_res = contacts::search_contacts(None, 10, 512).await;
+        if !status.contacts.is_readable() {
+            assert!(
+                matches!(contacts_res, Err(FolioError::Backend(_))),
+                "expected clean Backend error when Contacts TCC not granted, got: {contacts_res:?}"
+            );
+        }
     }
 }

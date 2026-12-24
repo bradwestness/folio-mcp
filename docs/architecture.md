@@ -8,6 +8,9 @@
 | :--- | :--- |
 | `src/accounts/mod.rs` | Unified `AccountManager` merging OS-native discovery and manual `config.toml` entries, applying allow/deny policy and resolving live credentials on demand. |
 | `src/accounts/goa.rs` | Linux (`#[cfg(target_os = "linux")]`) pure-Rust `zbus` client talking to `org.gnome.OnlineAccounts` (`ObjectManager.GetManagedObjects`, `OAuth2Based.GetAccessToken`, `PasswordBased.GetPassword`). |
+| `src/eds/` | Optional Linux Evolution Data Server (EDS) D-Bus local cache adapter for offline Calendar and Contacts queries. |
+| `src/macos/` | Native macOS `EventKit` + `Contacts.framework` (`objc2`) and optional read-only Apple Mail.app (`Envelope Index` SQLite + `.emlx`) backends. |
+| `src/windows/` | Optional read-only Windows Classic Outlook COM (`Outlook.Application` late-bound `IDispatch` on bounded STA worker threads) adapter + cross-platform normalizers. |
 | `src/keyring_store.rs` | Thin cross-platform OS keyring wrapper (`keyring` crate with pure-Rust `async-secret-service` on Linux, `apple-native` Keychain on macOS, `windows-native` Credential Manager on Windows). |
 | `src/mail/` | `async-imap` + `tokio-rustls` + `webpki-roots` read-only IMAP client (`XOAUTH2` + `LOGIN`) and `mail-parser` RFC 5322/MIME extraction. |
 | `src/caldav/` | CalDAV `PROPFIND` discovery, `calendar-query` `REPORT`, and pure-Rust RFC 5545 `VEVENT`/`VTODO` parser. |

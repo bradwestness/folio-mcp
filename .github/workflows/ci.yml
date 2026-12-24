@@ -93,10 +93,12 @@ jobs:
         run: cargo doc --no-deps --lib
       - name: Test
         run: cargo test
-      - name: Native Windows Credential Manager smoke test
+      - name: Native Windows Credential Manager & binary E2E smoke tests
         if: runner.os == 'Windows'
-        run: cargo test --test imap_mock -- --ignored keyring_roundtrip_smoke
-      - name: Native macOS Keychain smoke test
+        run: |
+          cargo test --test imap_mock -- --ignored keyring_roundtrip_smoke
+          cargo test --test cross_platform_e2e -- --ignored cli_real_os_keyring_and_caldav_carddav_e2e
+      - name: Native macOS Keychain & binary E2E smoke tests
         if: runner.os == 'macOS'
         run: |
           KC="$RUNNER_TEMP/folio-ci.keychain-db"
@@ -104,4 +106,5 @@ jobs:
           security default-keychain -s "$KC"
           security unlock-keychain -p "ci-pass" "$KC"
           cargo test --test imap_mock -- --ignored keyring_roundtrip_smoke
+          cargo test --test cross_platform_e2e -- --ignored cli_real_os_keyring_and_caldav_carddav_e2e
           security delete-keychain "$KC"

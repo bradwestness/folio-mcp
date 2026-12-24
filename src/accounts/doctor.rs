@@ -26,10 +26,13 @@ impl AccountManager {
         #[cfg(target_os = "macos")]
         collect_macos_checks(disc, &mut checks);
 
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        #[cfg(target_os = "windows")]
+        collect_windows_checks(disc, &mut checks);
+
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         checks.push((
             "OS Account Auto-Discovery".into(),
-            "Manual config + OS keyring active (native Windows adapter planned)".into(),
+            "Manual config + OS keyring active".into(),
         ));
 
         #[cfg(not(target_os = "linux"))]
@@ -45,6 +48,14 @@ impl AccountManager {
             checks.push((
                 "macOS Mail.app (Envelope Index)".into(),
                 "macOS only (ignored on this OS)".into(),
+            ));
+        }
+
+        #[cfg(not(target_os = "windows"))]
+        if disc.windows_outlook {
+            checks.push((
+                "Windows Classic Outlook (COM)".into(),
+                "Windows only (ignored on this OS)".into(),
             ));
         }
 
@@ -146,6 +157,29 @@ fn collect_macos_checks(disc: &crate::config::DiscoveryConfig, checks: &mut Vec<
         checks.push((
             "macOS Mail.app (Envelope Index)".into(),
             "Disabled (enable via --macos-mail-app or [discovery] macos_mail_app = true)".into(),
+        ));
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn collect_windows_checks(
+    disc: &crate::config::DiscoveryConfig,
+    checks: &mut Vec<(String, String)>,
+) {
+    checks.push((
+        "Windows Credential Manager".into(),
+        "Active (keyring backend for manual accounts)".into(),
+    ));
+    if disc.windows_outlook {
+        let status = crate::windows::probe_outlook_status();
+        checks.push((
+            "Windows Classic Outlook (COM)".into(),
+            status.doctor_label(),
+        ));
+    } else {
+        checks.push((
+            "Windows Classic Outlook (COM)".into(),
+            "Disabled (enable via --windows-outlook or [discovery] windows_outlook = true)".into(),
         ));
     }
 }

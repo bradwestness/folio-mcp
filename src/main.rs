@@ -1,6 +1,9 @@
 //! CLI entry point for `folio-mcp`.
 
-#![cfg_attr(not(target_os = "macos"), forbid(unsafe_code))]
+#![cfg_attr(
+    not(any(target_os = "macos", target_os = "windows")),
+    forbid(unsafe_code)
+)]
 
 use std::io::{self, Read};
 use std::path::PathBuf;
@@ -35,6 +38,10 @@ struct Cli {
     /// Enable optional read-only macOS Mail.app (`Envelope Index` + `.emlx`) backend.
     #[arg(long, global = true)]
     macos_mail_app: bool,
+
+    /// Enable optional read-only Windows Classic Outlook COM (`Outlook.Application`) backend.
+    #[arg(long, global = true)]
+    windows_outlook: bool,
 
     #[command(subcommand)]
     command: Option<Command>,
@@ -155,6 +162,9 @@ async fn main() -> Result<()> {
     if cli.macos_mail_app {
         cfg.discovery.macos_mail_app = true;
     }
+    if cli.windows_outlook {
+        cfg.discovery.windows_outlook = true;
+    }
 
     match cli
         .command
@@ -202,43 +212,45 @@ async fn main() -> Result<()> {
             let accounts = manager.list_accounts().await?;
             println!("{}", serde_json::to_string_pretty(&accounts)?);
         }
-        Command::Doctor => {
-            let manager = AccountManager::new(cfg);
-            let report = manager.doctor().await;
-            println!("folio-mcp doctor (os: {})", report.os);
-            for (name, status) in &report.checks {
-                println!("  - {name}: {status}");
-            }
-            println!("\nDiscovered accounts ({}):", report.accounts.len());
-            for acc in &report.accounts {
-                let mut caps = Vec::new();
-                if acc.capabilities.mail {
-                    caps.push("mail");
-                }
-                if acc.capabilities.calendar {
-                    caps.push("calendar");
-                }
-                if acc.capabilities.contacts {
-                    caps.push("contacts");
-                }
-                if acc.capabilities.tasks {
-                    caps.push("tasks");
-                }
-                let caps_str = if caps.is_empty() {
-                    "none".to_string()
-                } else {
-                    caps.join(", ")
-                };
-                println!(
-                    "  * {} [{}] — {} (capabilities: {})",
-                    acc.id, acc.provider, acc.name, caps_str
-                );
-            }
-        }
+        Command::Doctor => run_doctor(cfg).await,
         Command::Secret { action } => handle_secret_action(action)?,
     }
 
     Ok(())
+}
+
+async fn run_doctor(cfg: folio_mcp::config::AppConfig) {
+    let manager = AccountManager::new(cfg);
+    let report = manager.doctor().await;
+    println!("folio-mcp doctor (os: {})", report.os);
+    for (name, status) in &report.checks {
+        println!("  - {name}: {status}");
+    }
+    println!("\nDiscovered accounts ({}):", report.accounts.len());
+    for acc in &report.accounts {
+        let mut caps = Vec::new();
+        if acc.capabilities.mail {
+            caps.push("mail");
+        }
+        if acc.capabilities.calendar {
+            caps.push("calendar");
+        }
+        if acc.capabilities.contacts {
+            caps.push("contacts");
+        }
+        if acc.capabilities.tasks {
+            caps.push("tasks");
+        }
+        let caps_str = if caps.is_empty() {
+            "none".to_string()
+        } else {
+            caps.join(", ")
+        };
+        println!(
+            "  * {} [{}] — {} (capabilities: {})",
+            acc.id, acc.provider, acc.name, caps_str
+        );
+    }
 }
 
 /// Maximum accepted secret length read from stdin for `folio-mcp secret set`.
