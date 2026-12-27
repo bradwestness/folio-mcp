@@ -760,10 +760,13 @@ async fn dav_xml_and_google_tasks_json_parse_errors_redact_secrets_and_bound_ref
             .expect_err("malformed secret XML must fail")
             .to_string();
     assert!(
-        !secret_xml_err.contains("ya29"),
+        !secret_xml_err.contains("ya29") && !secret_xml_err.contains("leaked_"),
         "leaked token in XML error: {secret_xml_err}"
     );
-    assert!(secret_xml_err.contains("[response body redacted]"));
+    assert!(
+        secret_xml_err.contains("malformed WebDAV XML response"),
+        "unexpected XML error: {secret_xml_err}"
+    );
 
     // 3. HTTP 200 Google Tasks list JSON reflecting active OAuth2 token in unexpected string field.
     Mock::given(method("GET"))

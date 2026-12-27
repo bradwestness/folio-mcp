@@ -374,9 +374,17 @@ mod tests {
             !auth_err.contains("ya29"),
             "leaked secret prefix: {auth_err}"
         );
+        // Also verify `redact_parse_error` directly when an upstream parser error echoes
+        // a secret straddling the 240-char output truncation boundary.
+        let echoed_err = format!("mismatched end tag </{}{secret}>", "x".repeat(180));
+        let redacted = crate::webdav::redact_parse_error(&echoed_err, &auth);
         assert!(
-            auth_err.contains("[response body redacted]"),
-            "expected redacted body marker: {auth_err}"
+            !redacted.contains("ya29"),
+            "leaked secret prefix in redacted error: {redacted}"
+        );
+        assert!(
+            redacted.contains("[response body redacted]"),
+            "expected redacted body marker: {redacted}"
         );
     }
 }

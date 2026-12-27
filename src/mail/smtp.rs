@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
+use rustls::RootCertStore;
 use rustls::pki_types::ServerName;
-use rustls::{ClientConfig, RootCertStore};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
@@ -55,9 +55,7 @@ pub async fn send_email_with_roots(
         .map_err(|_| FolioError::Protocol(format!("SMTP connect to {addr} timed out")))?
         .map_err(|err| FolioError::Protocol(format!("SMTP TCP connect to {addr} failed: {err}")))?;
 
-    let tls_config = ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    let tls_config = crate::mail::transport::build_client_tls_config(roots)?;
     let connector = TlsConnector::from(Arc::new(tls_config));
     let server_name = ServerName::try_from(endpoint.host.clone()).map_err(|err| {
         FolioError::Protocol(format!(
