@@ -172,6 +172,19 @@ pub(crate) async fn connect_and_authenticate(
     connect_and_authenticate_with_budget(endpoint, roots, MAX_IMAP_DEFAULT_READ_BYTES).await
 }
 
+/// Builds a `rustls` client configuration backed by `ring` (kept instead of `aws-lc-rs`
+/// so cross-platform Linux/macOS/Windows builds remain free of CMake/NASM dependencies).
+pub(crate) fn build_client_tls_config(roots: RootCertStore) -> Result<ClientConfig> {
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|err| protocol_err("TLS protocol config", err))?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Ok(config)
+}
+
 pub(crate) async fn connect_and_authenticate_with_budget(
     endpoint: &ImapEndpoint,
     roots: RootCertStore,
@@ -188,9 +201,7 @@ pub(crate) async fn connect_and_authenticate_with_budget(
         .await?
         .map_err(|err| protocol_err(&format!("IMAP TCP connect to {addr}"), err))?;
 
-    let tls_config = ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    let tls_config = build_client_tls_config(roots)?;
     let connector = TlsConnector::from(Arc::new(tls_config));
     let server_name = ServerName::try_from(endpoint.host.clone()).map_err(|err| {
         protocol_err(&format!("invalid TLS server name '{}'", endpoint.host), err)

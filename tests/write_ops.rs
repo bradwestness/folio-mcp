@@ -57,7 +57,11 @@ fn test_tls_pair() -> (TlsAcceptor, RootCertStore) {
     let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der()));
     let mut roots = RootCertStore::empty();
     roots.add(cert_der.clone()).expect("add test root cert");
-    let server_cfg = ServerConfig::builder()
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let server_cfg = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("server TLS versions")
         .with_no_client_auth()
         .with_single_cert(vec![cert_der], key_der)
         .expect("server TLS config");
