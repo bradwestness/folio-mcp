@@ -159,3 +159,87 @@ jobs:
               --title "$TAG" \
               --generate-notes
           fi
+
+      - name: Update Homebrew tap formula
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          if [[ "$VERSION" == *-* ]]; then
+            echo "Skipping Homebrew tap update for prerelease ${TAG}."
+            exit 0
+          fi
+          if [[ -z "$TAP_TOKEN" ]]; then
+            echo "HOMEBREW_TAP_TOKEN not set; skipping Homebrew tap update."
+            exit 0
+          fi
+
+          lookup_sha() {
+            awk -v f="$1" '$2 == f || $2 == "*" f { print tolower($1); exit }' release-assets/SHA256SUMS.txt
+          }
+
+          MAC_ARM_SHA="$(lookup_sha "folio-mcp-aarch64-apple-darwin.tar.gz")"
+          MAC_X64_SHA="$(lookup_sha "folio-mcp-x86_64-apple-darwin.tar.gz")"
+          LIN_ARM_SHA="$(lookup_sha "folio-mcp-aarch64-unknown-linux-gnu.tar.gz")"
+          LIN_X64_SHA="$(lookup_sha "folio-mcp-x86_64-unknown-linux-gnu.tar.gz")"
+
+          for sha in "$MAC_ARM_SHA" "$MAC_X64_SHA" "$LIN_ARM_SHA" "$LIN_X64_SHA"; do
+            if [[ -z "$sha" ]]; then
+              echo "::error::Missing folio-mcp archive checksum in release-assets/SHA256SUMS.txt"
+              exit 1
+            fi
+          done
+
+          TAP_DIR="${RUNNER_TEMP}/homebrew-tap"
+          rm -rf "$TAP_DIR"
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/bradwestness/homebrew-tap.git" "$TAP_DIR"
+          mkdir -p "${TAP_DIR}/Formula"
+
+          cat > "${TAP_DIR}/Formula/folio-mcp.rb" <<EOF
+          class FolioMcp < Formula
+            desc "Token-blind, read-only-by-default MCP server for Mail, Calendar & Contacts"
+            homepage "https://folio-mcp.westness.cc/"
+            license "MIT"
+
+            on_macos do
+              on_arm do
+                url "https://github.com/bradwestness/folio-mcp/releases/download/${TAG}/folio-mcp-aarch64-apple-darwin.tar.gz"
+                sha256 "${MAC_ARM_SHA}"
+              end
+              on_intel do
+                url "https://github.com/bradwestness/folio-mcp/releases/download/${TAG}/folio-mcp-x86_64-apple-darwin.tar.gz"
+                sha256 "${MAC_X64_SHA}"
+              end
+            end
+
+            on_linux do
+              on_arm do
+                url "https://github.com/bradwestness/folio-mcp/releases/download/${TAG}/folio-mcp-aarch64-unknown-linux-gnu.tar.gz"
+                sha256 "${LIN_ARM_SHA}"
+              end
+              on_intel do
+                url "https://github.com/bradwestness/folio-mcp/releases/download/${TAG}/folio-mcp-x86_64-unknown-linux-gnu.tar.gz"
+                sha256 "${LIN_X64_SHA}"
+              end
+            end
+
+            def install
+              bin.install "folio-mcp"
+            end
+
+            test do
+              assert_match "folio-mcp #{version}", shell_output("#{bin}/folio-mcp --version")
+            end
+          end
+          EOF
+
+          cd "$TAP_DIR"
+          git config user.name "folio-mcp-release-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/folio-mcp.rb
+          if ! git diff --cached --quiet; then
+            git commit -m "folio-mcp ${VERSION}"
+            git push origin HEAD
+          fi

@@ -39,6 +39,12 @@ Instead of setting up fragile cloud OAuth apps or pasting plaintext email passwo
 
 User-level install — no `sudo`, Administrator elevation, or Rust toolchain required. Downloads the latest GitHub Release binary and verifies its SHA-256 checksum against `SHA256SUMS.txt`. **Re-run the same command anytime to update an existing install in place** (if you are already on the latest tagged release, it exits cleanly without re-downloading; pass `--force` / `-Force` to reinstall):
 
+**Homebrew (macOS & Linux):**
+
+```bash
+brew install bradwestness/tap/folio-mcp
+```
+
 **Linux & macOS:**
 
 ```bash
