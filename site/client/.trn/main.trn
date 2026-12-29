@@ -1,0 +1,244 @@
+; Pure-Terrane browser Wasm controller for `folio-mcp.westness.cc` (`folio_site_client/main`).
+(module folio_site_client/main
+  (use std/alloc/str_buf as sb)
+  (use ext/browser/js as js)
+  (use ext/browser/dom as dom)
+  (use ext/browser/ux as ux)
+  (use ext/browser/device as dev)
+  (use folio_site_client/calendar as cal)
+
+  (fn bytes_eq
+    (params (ref a bytes) (ref b bytes))
+    (eff)
+    (ret bool)
+    (body
+      (let n (len a))
+      (if (ne n (len b)) (then (ret false)))
+      (let_mut i 0)
+      (while (inv (and (ge i 0) (le i n))) (decreases (sub n i)) (lt i n)
+        (if (ne (load_u8 a i) (load_u8 b i)) (then (ret false)))
+        (set i (add i 1)))
+      (ret true)))
+
+  (fn trim_ascii
+    (params (ref s bytes))
+    (eff alloc)
+    (ens (le (len result) (len s)))
+    (ret bytes)
+    (body
+      (let n (len s))
+      (let_mut st 0)
+      (while (inv (and (ge st 0) (le st n))) (decreases (sub n st))
+        (and (lt st n) (le (load_u8 s st) 32))
+        (set st (add st 1)))
+      (let_mut en n)
+      (while (inv (and (ge en st) (le en n))) (decreases (sub en st))
+        (and (gt en st) (le (load_u8 s (sub en 1)) 32))
+        (set en (sub en 1)))
+      (ret (subslice_bytes s st (sub en st)))))
+
+  (fn concat2
+    (params (ref a bytes) (ref b bytes))
+    (eff alloc)
+    (ret bytes)
+    (body
+      (let out (call sb::str_buf_new 64))
+      (do (call sb::str_buf_push_bytes out a))
+      (do (call sb::str_buf_push_bytes out b))
+      (ret (call sb::str_buf_finish out))))
+
+  (fn toggle_class
+    (params (val el i64) (ref cls bytes) (val active bool))
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (if (le el 0) (then (ret unit)))
+      (let cl (call js::get el "classList"))
+      (if (gt cl 0)
+        (then
+          (if active
+            (then (do (call js::drop (call js::call1_str cl "add" cls))))
+            (else (do (call js::drop (call js::call1_str cl "remove" cls)))))
+          (do (call js::drop cl))))
+      (ret unit)))
+
+  (fn select_config_tab
+    (params (ref target bytes))
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (if (eq (len target) 0) (then (ret unit)))
+      (do (call js::set_str js::JS_STATE "activeTab" target))
+      (let tabs (call js::call1_str js::JS_DOC "querySelectorAll" ".config-tab"))
+      (if (gt tabs 0)
+        (then
+          (let cnt (call js::get_i64 tabs "length"))
+          (let lim (select (gt cnt 64) 64 (select (lt cnt 0) 0 cnt)))
+          (let_mut i 0)
+          (while (inv (and (ge i 0) (le i lim))) (decreases (sub lim i)) (lt i lim)
+            (let t (call js::get_idx tabs i))
+            (if (gt t 0)
+              (then
+                (let dt (call js::to_str_drop (call js::call1_str t "getAttribute" "data-tab")))
+                (let active (call bytes_eq dt target))
+                (do (call toggle_class t "is-active" active))
+                (let sel_s (select active "true" "false"))
+                (do (call js::drop (call js::call2_str t "setAttribute" "aria-selected" sel_s)))
+                (do (call js::drop t))))
+            (set i (add i 1)))
+          (do (call js::drop tabs))))
+      (let panel_id (call concat2 "panel-" target))
+      (let panels (call js::call1_str js::JS_DOC "querySelectorAll" ".config-panel"))
+      (if (gt panels 0)
+        (then
+          (let pcnt (call js::get_i64 panels "length"))
+          (let plim (select (gt pcnt 64) 64 (select (lt pcnt 0) 0 pcnt)))
+          (let_mut j 0)
+          (while (inv (and (ge j 0) (le j plim))) (decreases (sub plim j)) (lt j plim)
+            (let p (call js::get_idx panels j))
+            (if (gt p 0)
+              (then
+                (let pid (call js::get_str p "id"))
+                (do (call toggle_class p "is-active" (call bytes_eq pid panel_id)))
+                (do (call js::drop p))))
+            (set j (add j 1)))
+          (do (call js::drop panels))))
+      (ret unit)))
+
+  (fn bind_config_tab
+    (params (val tab i64))
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (if (le tab 0) (then (ret unit)))
+      (let kept (call js::retain tab))
+      (let on_click (lambda js::JsHandler
+                      (cap (kept i64))
+                      (params (val _e i64) (val _u i64))
+                      (let target (call js::to_str_drop (call js::call1_str kept "getAttribute" "data-tab")))
+                      (if (gt (len target) 0) (then (do (call select_config_tab target))))
+                      (ret 0)))
+      (do (call js::on_event tab "click" on_click))
+      (ret unit)))
+
+  (fn mount_config_tabs
+    (params)
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (do (call js::set_str js::JS_STATE "activeTab" "stdio"))
+      (let tabs (call js::call1_str js::JS_DOC "querySelectorAll" ".config-tab"))
+      (if (le tabs 0) (then (ret unit)))
+      (let cnt (call js::get_i64 tabs "length"))
+      (let lim (select (gt cnt 64) 64 (select (lt cnt 0) 0 cnt)))
+      (let_mut i 0)
+      (while (inv (and (ge i 0) (le i lim))) (decreases (sub lim i)) (lt i lim)
+        (let t (call js::get_idx tabs i))
+        (do (call bind_config_tab t))
+        (do (call js::drop t))
+        (set i (add i 1)))
+      (do (call js::drop tabs))
+      (ret unit)))
+
+  (fn copy_text_for_btn
+    (params (val kept_btn i64) (ref txt bytes))
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (if (le kept_btn 0) (then (ret unit)))
+      (let saved (call js::to_str_drop (call js::call1_str kept_btn "getAttribute" "data-orig-label")))
+      (let_mut orig saved)
+      (if (eq (len orig) 0)
+        (then
+          (set orig (call js::get_str kept_btn "textContent"))
+          (do (call js::drop (call js::call2_str kept_btn "setAttribute" "data-orig-label" orig)))))
+      (let on_cp (lambda dom::JsCallback
+                   (cap (kept_btn i64) (orig bytes))
+                   (params (ref st_s bytes))
+                   (if (call bytes_eq st_s "ok")
+                     (then
+                       (do (call js::set_str kept_btn "textContent" "Copied!"))
+                       (do (call toggle_class kept_btn "copied" true))
+                       (let on_t (lambda dom::TimerHandler
+                                   (cap (kept_btn i64) (orig bytes))
+                                   (params)
+                                   (do (call js::set_str kept_btn "textContent" orig))
+                                   (do (call toggle_class kept_btn "copied" false))
+                                   (ret unit)))
+                       (do (call dom::set_timeout 1600 on_t))))
+                   (ret "")))
+      (let _c (call dev::clipboard_write txt on_cp))
+      (ret unit)))
+
+  (fn bind_copy_target_btn
+    (params (val btn i64))
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (if (le btn 0) (then (ret unit)))
+      (let kept (call js::retain btn))
+      (let on_click (lambda js::JsHandler
+                      (cap (kept i64))
+                      (params (val _e i64) (val _u i64))
+                      (let tid (call js::to_str_drop (call js::call1_str kept "getAttribute" "data-copy-target")))
+                      (if (gt (len tid) 0)
+                        (then
+                          (let el (call js::call1_str js::JS_DOC "getElementById" tid))
+                          (if (gt el 0)
+                            (then
+                              (let raw (call js::get_str el "textContent"))
+                              (do (call js::drop el))
+                              (do (call copy_text_for_btn kept (call trim_ascii raw)))))))
+                      (ret 0)))
+      (do (call js::on_event btn "click" on_click))
+      (ret unit)))
+
+  (fn mount_copy_buttons
+    (params)
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (let list (call js::call1_str js::JS_DOC "querySelectorAll" "[data-copy-target]"))
+      (if (gt list 0)
+        (then
+          (let cnt (call js::get_i64 list "length"))
+          (let lim (select (gt cnt 64) 64 (select (lt cnt 0) 0 cnt)))
+          (let_mut i 0)
+          (while (inv (and (ge i 0) (le i lim))) (decreases (sub lim i)) (lt i lim)
+            (let btn (call js::get_idx list i))
+            (do (call bind_copy_target_btn btn))
+            (do (call js::drop btn))
+            (set i (add i 1)))
+          (do (call js::drop list))))
+      (let cfg_btn (call js::call1_str js::JS_DOC "getElementById" "copy-active-config"))
+      (if (gt cfg_btn 0)
+        (then
+          (let kept (call js::retain cfg_btn))
+          (let on_cfg (lambda js::JsHandler
+                        (cap (kept i64))
+                        (params (val _e i64) (val _u i64))
+                        (let cur_tab (call js::get_str js::JS_STATE "activeTab"))
+                        (let tab_key (select (gt (len cur_tab) 0) cur_tab "stdio"))
+                        (let code_id (call concat2 "code-" tab_key))
+                        (let code_el (call js::call1_str js::JS_DOC "getElementById" code_id))
+                        (if (gt code_el 0)
+                          (then
+                            (let raw (call js::get_str code_el "textContent"))
+                            (do (call js::drop code_el))
+                            (do (call copy_text_for_btn kept (call trim_ascii raw)))))
+                        (ret 0)))
+          (do (call js::on_event cfg_btn "click" on_cfg))
+          (do (call js::drop cfg_btn))))
+      (ret unit)))
+
+  (fn mount
+    (params)
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (do (call ux::mount_theme_toggle "#theme-toggle" "theme" true))
+      (do (call cal::mount_calendar))
+      (do (call mount_config_tabs))
+      (do (call mount_copy_buttons))
+      (ret unit)))
+)

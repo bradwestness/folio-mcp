@@ -1,0 +1,294 @@
+; Pure-Terrane interactive desk calendar controller (`folio_site_client/calendar`).
+(module folio_site_client/calendar
+  (use std/alloc/str_buf as sb)
+  (use ext/browser/js as js)
+
+  (fn is_leap_year
+    (params (val year i64))
+    (eff)
+    (req (and (ge year 1) (le year 9999)))
+    (ret bool)
+    (body
+      (ret (or (and (eq (rem year 4) 0) (ne (rem year 100) 0))
+               (eq (rem year 400) 0)))))
+
+  (fn days_in_month
+    (params (val year i64) (val month i64))
+    (eff)
+    (req (and (ge year 1) (le year 9999) (ge month 0) (le month 11)))
+    (ens (and (ge result 28) (le result 31)))
+    (ret i64)
+    (body
+      (if (eq month 1)
+        (then (ret (select (call is_leap_year year) 29 28))))
+      (if (or (eq month 3) (eq month 5) (eq month 8) (eq month 10))
+        (then (ret 30)))
+      (ret 31)))
+
+  (fn sakamoto_offset
+    (params (val month i64))
+    (eff)
+    (req (and (ge month 0) (le month 11)))
+    (ens (and (ge result 0) (le result 6)))
+    (ret i64)
+    (body
+      (if (eq month 0) (then (ret 0)))
+      (if (eq month 1) (then (ret 3)))
+      (if (eq month 2) (then (ret 2)))
+      (if (eq month 3) (then (ret 5)))
+      (if (eq month 4) (then (ret 0)))
+      (if (eq month 5) (then (ret 3)))
+      (if (eq month 6) (then (ret 5)))
+      (if (eq month 7) (then (ret 1)))
+      (if (eq month 8) (then (ret 4)))
+      (if (eq month 9) (then (ret 6)))
+      (if (eq month 10) (then (ret 2)))
+      (ret 4)))
+
+  (fn first_weekday
+    (params (val year i64) (val month i64))
+    (eff)
+    (req (and (ge year 1970) (le year 9999) (ge month 0) (le month 11)))
+    (ens (and (ge result 0) (le result 6)))
+    (ret i64)
+    (body
+      (let y (select (lt month 2) (sub year 1) year))
+      (let t (call sakamoto_offset month))
+      (let sum (add (add (add (sub (add y (div y 4)) (div y 100)) (div y 400)) t) 1))
+      (ret (rem sum 7))))
+
+  (fn month_name
+    (params (val month i64))
+    (eff)
+    (req (and (ge month 0) (le month 11)))
+    (ens (ge (len result) 3))
+    (ret bytes)
+    (body
+      (if (eq month 0) (then (ret "January")))
+      (if (eq month 1) (then (ret "February")))
+      (if (eq month 2) (then (ret "March")))
+      (if (eq month 3) (then (ret "April")))
+      (if (eq month 4) (then (ret "May")))
+      (if (eq month 5) (then (ret "June")))
+      (if (eq month 6) (then (ret "July")))
+      (if (eq month 7) (then (ret "August")))
+      (if (eq month 8) (then (ret "September")))
+      (if (eq month 9) (then (ret "October")))
+      (if (eq month 10) (then (ret "November")))
+      (ret "December")))
+
+  (fn annotation_text
+    (params (val day i64))
+    (eff)
+    (ret bytes)
+    (body
+      (if (eq day 3) (then (ret "GOA D-Bus sync")))
+      (if (eq day 7) (then (ret "IMAP EXAMINE")))
+      (if (eq day 11) (then (ret "RFC 5545 RRULE")))
+      (if (eq day 16) (then (ret "127.0.0.1 /mcp")))
+      (if (eq day 21) (then (ret "OS Keyring only")))
+      (if (eq day 26) (then (ret "Zero secrets")))
+      (ret "")))
+
+  (fn annotation_cls
+    (params (val day i64))
+    (eff)
+    (ret bytes)
+    (body
+      (if (or (eq day 7) (eq day 21)) (then (ret "cal-note-chip chip-green")))
+      (if (or (eq day 16) (eq day 26)) (then (ret "cal-note-chip chip-red")))
+      (ret "cal-note-chip")))
+
+  (fn i64_to_str
+    (params (val v i64))
+    (eff alloc)
+    (ret bytes)
+    (body
+      (let b (call sb::str_buf_new 16))
+      (do (call sb::str_buf_push_i64 b v))
+      (ret (call sb::str_buf_finish b))))
+
+  (fn append_cal_cell
+    (params (val grid i64) (val day_num i64) (val other_month bool) (val is_today bool))
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (let cell (call js::call1_str js::JS_DOC "createElement" "div"))
+      (let num_span (call js::call1_str js::JS_DOC "createElement" "span"))
+      (if (and (gt cell 0) (gt num_span 0))
+        (then
+          (do (call js::drop (call js::call2_str cell "setAttribute" "role" "gridcell")))
+          (do (call js::set_str num_span "className" "cal-day-num"))
+          (do (call js::set_str num_span "textContent" (call i64_to_str day_num)))
+          (if other_month
+            (then
+              (do (call js::set_str cell "className" "cal-cell is-other-month"))
+              (do (call js::drop (call js::call1 cell "appendChild" num_span))))
+            (else
+              (if is_today
+                (then
+                  (do (call js::set_str cell "className" "cal-cell is-today"))
+                  (do (call js::drop (call js::call2_str cell "setAttribute" "aria-current" "date"))))
+                (else (do (call js::set_str cell "className" "cal-cell"))))
+              (do (call js::drop (call js::call1 cell "appendChild" num_span)))
+              (let ann (call annotation_text day_num))
+              (if (gt (len ann) 0)
+                (then
+                  (let note (call js::call1_str js::JS_DOC "createElement" "span"))
+                  (if (gt note 0)
+                    (then
+                      (do (call js::set_str note "className" (call annotation_cls day_num)))
+                      (do (call js::set_str note "textContent" ann))
+                      (do (call js::drop (call js::call1 cell "appendChild" note)))
+                      (do (call js::drop note))))))))
+          (do (call js::drop (call js::call1 grid "appendChild" cell)))))
+      (do (call js::drop num_span))
+      (do (call js::drop cell))
+      (ret unit)))
+
+  (fn render_calendar
+    (params (val year i64) (val month i64))
+    (eff alloc dom)
+    (req (and (ge year 1970) (le year 9999) (ge month 0) (le month 11)))
+    (ret unit)
+    (body
+      (let grid (call js::call1_str js::JS_DOC "getElementById" "cal-grid"))
+      (let label (call js::call1_str js::JS_DOC "getElementById" "cal-month-label"))
+      (if (or (le grid 0) (le label 0))
+        (then (do (call js::drop grid)) (do (call js::drop label)) (ret unit)))
+      (let lbl_b (call sb::str_buf_new 32))
+      (do (call sb::str_buf_push_bytes lbl_b (call month_name month)))
+      (do (call sb::str_buf_push_u8 lbl_b 32))
+      (do (call sb::str_buf_push_i64 lbl_b year))
+      (do (call js::set_str label "textContent" (call sb::str_buf_finish lbl_b)))
+      (do (call js::set_str grid "textContent" ""))
+      (let first_day (call first_weekday year month))
+      (let dim (call days_in_month year month))
+      (let prev_y (select (eq month 0) (sub year 1) year))
+      (let prev_m (select (eq month 0) 11 (sub month 1)))
+      (let prev_dim (call days_in_month prev_y prev_m))
+      (let total_cells (mul (div (add (add first_day dim) 6) 7) 7))
+      (let today_y (call js::get_i64 js::JS_STATE "calTodayYear"))
+      (let today_m (call js::get_i64 js::JS_STATE "calTodayMonth"))
+      (let today_d (call js::get_i64 js::JS_STATE "calTodayDay"))
+      (let_mut i 0)
+      (while (inv (and (ge i 0) (le i total_cells))) (decreases (sub total_cells i)) (lt i total_cells)
+        (if (lt i first_day)
+          (then
+            (let dn (add (add (sub prev_dim first_day) i) 1))
+            (do (call append_cal_cell grid dn true false)))
+          (else
+            (if (ge i (add first_day dim))
+              (then
+                (let dn (add (sub (sub i first_day) dim) 1))
+                (do (call append_cal_cell grid dn true false)))
+              (else
+                (let dn (add (sub i first_day) 1))
+                (let is_t (and (eq year today_y) (eq month today_m) (eq dn today_d)))
+                (do (call append_cal_cell grid dn false is_t))))))
+        (set i (add i 1)))
+      (do (call js::drop grid))
+      (do (call js::drop label))
+      (ret unit)))
+
+  (fn step_calendar
+    (params (val delta i64))
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (let vy0 (call js::get_i64 js::JS_STATE "calViewYear"))
+      (let vm0 (call js::get_i64 js::JS_STATE "calViewMonth"))
+      (let_mut vy (select (lt vy0 1970) 2026 (select (gt vy0 9999) 2026 vy0)))
+      (let_mut vm (select (lt vm0 0) 0 (select (gt vm0 11) 11 vm0)))
+      (if (lt delta 0)
+        (then
+          (if (eq vm 0)
+            (then
+              (if (gt vy 1970) (then (set vm 11) (set vy (sub vy 1)))))
+            (else (set vm (sub vm 1)))))
+        (else
+          (if (gt delta 0)
+            (then
+              (if (eq vm 11)
+                (then
+                  (if (lt vy 9999) (then (set vm 0) (set vy (add vy 1)))))
+                (else (set vm (add vm 1))))))))
+      (do (call js::set_num js::JS_STATE "calViewYear" vy))
+      (do (call js::set_num js::JS_STATE "calViewMonth" vm))
+      (do (call render_calendar vy vm))
+      (ret unit)))
+
+  (fn reset_calendar_today
+    (params)
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (let ty0 (call js::get_i64 js::JS_STATE "calTodayYear"))
+      (let tm0 (call js::get_i64 js::JS_STATE "calTodayMonth"))
+      (let ty (select (lt ty0 1970) 2026 (select (gt ty0 9999) 2026 ty0)))
+      (let tm (select (lt tm0 0) 0 (select (gt tm0 11) 11 tm0)))
+      (do (call js::set_num js::JS_STATE "calViewYear" ty))
+      (do (call js::set_num js::JS_STATE "calViewMonth" tm))
+      (do (call render_calendar ty tm))
+      (ret unit)))
+
+  (fn mount_calendar
+    (params)
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (let date_ctor (call js::get js::JS_GLOBAL "Date"))
+      (let_mut t_year 2026)
+      (let_mut t_month 11)
+      (let_mut t_day 1)
+      (if (gt date_ctor 0)
+        (then
+          (let now (call js::new0 date_ctor))
+          (if (gt now 0)
+            (then
+              (let y_raw (call js::to_i64_drop (call js::call0 now "getFullYear")))
+              (let m_raw (call js::to_i64_drop (call js::call0 now "getMonth")))
+              (let d_raw (call js::to_i64_drop (call js::call0 now "getDate")))
+              (if (and (ge y_raw 1970) (le y_raw 9999)) (then (set t_year y_raw)))
+              (if (and (ge m_raw 0) (le m_raw 11)) (then (set t_month m_raw)))
+              (if (and (ge d_raw 1) (le d_raw 31)) (then (set t_day d_raw)))
+              (do (call js::drop now))))
+          (do (call js::drop date_ctor))))
+      (do (call js::set_num js::JS_STATE "calTodayYear" t_year))
+      (do (call js::set_num js::JS_STATE "calTodayMonth" t_month))
+      (do (call js::set_num js::JS_STATE "calTodayDay" t_day))
+      (do (call js::set_num js::JS_STATE "calViewYear" t_year))
+      (do (call js::set_num js::JS_STATE "calViewMonth" t_month))
+      (do (call render_calendar t_year t_month))
+      (let prev_btn (call js::call1_str js::JS_DOC "getElementById" "cal-prev"))
+      (if (gt prev_btn 0)
+        (then
+          (let on_prev (lambda js::JsHandler
+                         (cap)
+                         (params (val _e i64) (val _u i64))
+                         (do (call step_calendar -1))
+                         (ret 0)))
+          (do (call js::on_event prev_btn "click" on_prev))
+          (do (call js::drop prev_btn))))
+      (let next_btn (call js::call1_str js::JS_DOC "getElementById" "cal-next"))
+      (if (gt next_btn 0)
+        (then
+          (let on_next (lambda js::JsHandler
+                         (cap)
+                         (params (val _e i64) (val _u i64))
+                         (do (call step_calendar 1))
+                         (ret 0)))
+          (do (call js::on_event next_btn "click" on_next))
+          (do (call js::drop next_btn))))
+      (let today_btn (call js::call1_str js::JS_DOC "getElementById" "cal-today"))
+      (if (gt today_btn 0)
+        (then
+          (let on_today (lambda js::JsHandler
+                          (cap)
+                          (params (val _e i64) (val _u i64))
+                          (do (call reset_calendar_today))
+                          (ret 0)))
+          (do (call js::on_event today_btn "click" on_today))
+          (do (call js::drop today_btn))))
+      (ret unit)))
+)

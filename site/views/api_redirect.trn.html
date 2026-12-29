@@ -1,41 +1,17 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="color-scheme" content="dark light" />
+@extends('layouts/base.trn.html')
+@slot('asset_prefix')../@endslot
+@slot('home_href')../@endslot
+@slot('head_meta')
   <title>folio-mcp Rust API Reference</title>
   <meta name="description" content="Rustdoc API reference for folio-mcp library modules." />
   <link rel="canonical" href="https://folio-mcp.westness.cc/api/" />
-  <link rel="icon" href="../assets/icon.png" type="image/png" />
-  <link rel="stylesheet" href="../styles.css" />
-  <script>
-    (function () {
-      try {
-        var saved = localStorage.getItem("theme");
-        if (saved === "light" || saved === "dark") {
-          document.documentElement.setAttribute("data-theme", saved);
-        }
-      } catch (e) {}
-    })();
-  </script>
-</head>
-<body>
-  <header class="topbar">
-    <div class="container topbar-inner">
-      <a class="brand" href="../">
-        <img src="../assets/icon.png" alt="folio-mcp" width="28" height="28" />
-        <span>folio-mcp</span>
-      </a>
-      <nav class="nav">
+@endslot
+@slot('nav_items')
         <a href="../">Home</a>
         <a href="https://github.com/bradwestness/folio-mcp/wiki">Wiki</a>
         <a href="https://github.com/bradwestness/folio-mcp">GitHub</a>
-      </nav>
-    </div>
-  </header>
-
-  <main>
+@endslot
+@slot('content')
     <section class="section">
       <div class="container">
         <h2>Rust API Reference</h2>
@@ -70,13 +46,14 @@
         </div>
       </div>
     </section>
-  </main>
-
-  <footer class="footer">
-    <div class="container footer-inner">
-      <span>MIT Licensed &middot; folio-mcp Rust API Docs</span>
-      <span><a href="../">Back to folio-mcp.westness.cc</a></span>
+@endslot
+@slot('footer')
+    <div class="container">
+      <div class="brass-plaque">
+        <span class="plaque-screw left" aria-hidden="true"></span>
+        <span class="plaque-screw right" aria-hidden="true"></span>
+        <span>MIT Licensed &middot; folio-mcp Rust API Docs &middot; Built with <a href="https://terrane.westness.cc/docs/Slipform.html">Slipform</a></span>
+        <span><a href="../">Back to folio-mcp.westness.cc</a></span>
+      </div>
     </div>
-  </footer>
-</body>
-</html>
+@endslot

@@ -1,0 +1,89 @@
+@extends('layouts/base.trn.html')
+@slot('head_meta')
+  <title>folio-mcp — System Mail, Calendar, Contacts &amp; Tasks MCP in Rust</title>
+  <meta name="description" content="A pure-Rust, token-blind, read-only-by-default MCP server bridging GNOME Online Accounts, macOS EventKit/Contacts, and standard open protocols (IMAP, CalDAV, CardDAV, OS keyring) over stdio or localhost Streamable HTTP." />
+  <meta name="author" content="Brad Westness" />
+  <link rel="canonical" href="https://folio-mcp.westness.cc/" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="folio-mcp" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:title" content="folio-mcp — System Mail, Calendar, Contacts &amp; Tasks MCP" />
+  <meta property="og:description" content="Pure-Rust, token-blind, read-only-by-default MCP server bridging GNOME Online Accounts, macOS EventKit/Contacts, OS keyrings, IMAP, CalDAV, CardDAV, and Google Tasks." />
+  <meta property="og:url" content="https://folio-mcp.westness.cc/" />
+  <meta property="og:image" content="https://folio-mcp.westness.cc/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="folio-mcp — System Mail, Calendar, Contacts, and Tasks MCP server built in pure Rust." />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="folio-mcp — System Mail, Calendar, Contacts &amp; Tasks MCP" />
+  <meta name="twitter:description" content="Pure-Rust, token-blind, read-only-by-default MCP server bridging GNOME Online Accounts, macOS EventKit/Contacts, OS keyrings, IMAP, CalDAV, CardDAV, and Google Tasks." />
+  <meta name="twitter:image" content="https://folio-mcp.westness.cc/og-image.png" />
+  <meta name="twitter:image:alt" content="folio-mcp — System Mail, Calendar, Contacts, and Tasks MCP server built in pure Rust." />
+@endslot
+@slot('head_links')
+  <link rel="apple-touch-icon" href="assets/logo.png" />
+@endslot
+@slot('head_extra')
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareSourceCode",
+    "name": "folio-mcp",
+    "url": "https://folio-mcp.westness.cc/",
+    "image": "https://folio-mcp.westness.cc/og-image.png",
+    "codeRepository": "https://github.com/bradwestness/folio-mcp",
+    "programmingLanguage": "Rust",
+    "license": "https://opensource.org/licenses/MIT",
+    "description": "Cross-platform, token-blind, read-only-by-default MCP server for system Mail, Calendar, Contacts, and Tasks.",
+    "author": {
+      "@type": "Person",
+      "name": "Brad Westness",
+      "url": "https://westness.cc"
+    }
+  }
+  </script>
+@endslot
+@slot('nav_items')
+        <a href="#desk-calendar">Desk Pad</a>
+        <a href="#tools">MCP Tools</a>
+        <a href="#platforms">Platforms</a>
+        <a href="api/">API Docs</a>
+        <a href="https://github.com/bradwestness/folio-mcp/wiki">Wiki</a>
+        <a href="https://github.com/bradwestness/folio-mcp/blob/main/ROADMAP.md">Roadmap</a>
+        <a href="https://westness.cc/discord" title="Join #folio-mcp on the westness.cc Discord">Discord</a>
+        <a href="https://github.com/bradwestness/folio-mcp">GitHub</a>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle desk lighting" title="Toggle sunlit study vs late-night desk lamp">
+          <svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          <span class="label-day">Daylight</span>
+          <svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <span class="label-night">Desk Lamp</span>
+        </button>
+@endslot
+@slot('content')
+@include('partials/hero.trn.html')
+@include('partials/desk_calendar.trn.html')
+@include('partials/tools.trn.html')
+@include('partials/platforms.trn.html')
+@endslot
+@slot('footer')
+    <div class="container">
+      <div class="brass-plaque">
+        <span class="plaque-screw left" aria-hidden="true"></span>
+        <span class="plaque-screw right" aria-hidden="true"></span>
+        <span>MIT Licensed &middot; Built in Rust 2024 &middot; by <a href="https://westness.cc">Brad Westness</a> &middot; Built with <a href="https://terrane.westness.cc/docs/Slipform.html">Slipform</a></span>
+        <span>
+          <a href="api/">API Docs</a> &middot;
+          <a href="https://github.com/bradwestness/folio-mcp/wiki">Wiki</a> &middot;
+          <a href="https://github.com/bradwestness/folio-mcp/blob/main/CHANGELOG.md">Changelog</a> &middot;
+          <a href="https://westness.cc/discord" title="Join #folio-mcp on the westness.cc Discord">Discord (#folio-mcp)</a> &middot;
+          <a href="https://github.com/bradwestness/folio-mcp">GitHub</a>
+        </span>
+      </div>
+    </div>
+@endslot
+@slot('scripts')
+  <script type="module" src="wasm/terrane.boot.mjs" data-wasm="wasm/site.wasm"></script>
+@endslot

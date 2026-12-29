@@ -1,0 +1,130 @@
+    <!-- BIG DESK CALENDAR PAD: Live Month Grid + Sticky Note + Yellow #2 Pencil + Why folio-mcp -->
+    <section id="desk-calendar" class="desk-section">
+      <div class="container calendar-pad-wrap">
+        <!-- Top-Down Yellow #2 Hexagonal Pencil resting along the calendar edge -->
+        <svg class="desk-prop prop-pencil" viewBox="0 0 280 28" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <!-- Sharpened wood cone & graphite tip -->
+          <polygon points="4,14 34,4 34,24" fill="#e6c396" stroke="#a67c4e" stroke-width="1"/>
+          <polygon points="4,14 14,10.5 14,17.5" fill="#2b2b2b"/>
+          <!-- Hexagonal yellow body (3 faceted stripes) -->
+          <rect x="34" y="4" width="206" height="6.5" fill="#f7c948"/>
+          <rect x="34" y="10.5" width="206" height="7" fill="#eab308"/>
+          <rect x="34" y="17.5" width="206" height="6.5" fill="#ca8a04"/>
+          <text x="132" y="16" text-anchor="middle" fill="#6b4400" font-family="Georgia, serif" font-size="6.8" font-weight="700" letter-spacing="1.4">FOLIO NO. 2 HB</text>
+          <!-- Crimped aluminum ferrule -->
+          <rect x="240" y="4" width="18" height="20" fill="#cbd5e1" stroke="#64748b" stroke-width="0.9"/>
+          <line x1="245" y1="4" x2="245" y2="24" stroke="#64748b" stroke-width="1"/>
+          <line x1="252" y1="4" x2="252" y2="24" stroke="#64748b" stroke-width="1"/>
+          <!-- Pink rubber eraser -->
+          <path d="M258 4 L270 4 C274 4 276 8 276 14 C276 20 274 24 270 24 L258 24 Z" fill="#f08ca0" stroke="#be5a70" stroke-width="1"/>
+        </svg>
+
+        <div class="calendar-pad">
+          <div class="calendar-binding">
+            <span class="binding-rivet left" aria-hidden="true"></span>
+            <span class="binding-rivet right" aria-hidden="true"></span>
+            <div class="cal-title-group">
+              <h2 id="cal-month-label" class="cal-month-heading">December 2026</h2>
+              <span class="cal-tagline">Folio Executive Desk Pad</span>
+            </div>
+            <div class="cal-controls">
+              <button id="cal-prev" class="cal-btn" type="button" aria-label="Previous month">&lsaquo; Prev</button>
+              <button id="cal-today" class="cal-btn" type="button">Today</button>
+              <button id="cal-next" class="cal-btn" type="button" aria-label="Next month">Next &rsaquo;</button>
+            </div>
+          </div>
+
+          <div class="calendar-body">
+            <div class="cal-main-spread">
+              <div>
+                <div class="cal-weekdays" aria-hidden="true">
+                  <span>Sun</span>
+                  <span>Mon</span>
+                  <span>Tue</span>
+                  <span>Wed</span>
+                  <span>Thu</span>
+                  <span>Fri</span>
+                  <span>Sat</span>
+                </div>
+                <div id="cal-grid" class="cal-grid" role="grid" aria-label="Interactive monthly desk calendar">
+                  <!-- Populated live by pure-Terrane Wasm; static fallback rows for no-script visitors -->
+                  <div class="cal-cell"><span class="cal-day-num">1</span></div>
+                  <div class="cal-cell"><span class="cal-day-num">2</span><span class="cal-note-chip">GOA D-Bus</span></div>
+                  <div class="cal-cell"><span class="cal-day-num">3</span></div>
+                  <div class="cal-cell"><span class="cal-day-num">4</span></div>
+                  <div class="cal-cell"><span class="cal-day-num">5</span><span class="cal-note-chip chip-green">IMAP EXAMINE</span></div>
+                  <div class="cal-cell"><span class="cal-day-num">6</span></div>
+                  <div class="cal-cell"><span class="cal-day-num">7</span></div>
+                </div>
+              </div>
+
+              <!-- Authentic Desk Calendar Right-Side Notes Margin + Sticky Note -->
+              <div class="cal-side-notes">
+                <div class="cal-side-heading">Desk Notes</div>
+                <aside class="sticky-note" aria-label="Safety reminder">
+                  <strong>Read-Only by Default</strong>
+                  IMAP uses <code>EXAMINE</code> + <code>BODY.PEEK[]</code> so agents never mark your mail read, move messages, or send anything unless explicitly opted in.
+                </aside>
+                <ul class="cal-side-list">
+                  <li><strong>11 read tools</strong> always ready on <code>stdio</code> or <code>127.0.0.1</code> HTTP</li>
+                  <li><strong>8 write tools</strong> hidden until unlocked per scope</li>
+                  <li><strong>Zero OpenSSL</strong> &mdash; pure Rust + <code>rustls</code></li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- Bottom Notes & Priorities Margin: Why folio-mcp -->
+            <div class="cal-pillars-band">
+              <div class="cal-pillars-head">
+                <h2>Why folio-mcp</h2>
+                <span>Desk Priorities &amp; Invariants</span>
+              </div>
+              <div class="pillars-grid">
+                <article class="pillar-note">
+                  <h3>
+                    <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+                    <span>Zero-Config Desktop Accounts</span>
+                  </h3>
+                  <p>
+                    Discovers <strong>GNOME Online Accounts</strong> over pure-Rust D-Bus (<code>zbus</code>), optional offline <strong>Evolution Data Server</strong> caches (<code>--eds</code>), and native macOS <strong>EventKit</strong> / <strong>Contacts</strong> with zero cloud OAuth apps.
+                  </p>
+                </article>
+
+                <article class="pillar-note">
+                  <h3>
+                    <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
+                    <span>Token-Blind &amp; Read-Only</span>
+                  </h3>
+                  <p>
+                    Credentials stay wrapped in redacted <code>SecretString</code> buffers and never enter tool outputs or logs. All 8 write tools remain disabled and hidden unless you explicitly opt in per scope.
+                  </p>
+                </article>
+
+                <article class="pillar-note">
+                  <h3>
+                    <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"/></svg>
+                    <span>Stdio &amp; Localhost HTTP</span>
+                  </h3>
+                  <p>
+                    Run over MCP <code>stdio</code> or start loopback <strong>Streamable HTTP</strong> (<code>folio-mcp serve --http 127.0.0.1:8787</code>) with DNS-rebinding guards and constant-time bearer auth for tailnet clients like Redstart.
+                  </p>
+                </article>
+
+                <article class="pillar-note">
+                  <h3>
+                    <svg class="card-icon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+                    <span>Prompt-Injection Hygiene</span>
+                  </h3>
+                  <p>
+                    HTML5-aware plain-text sanitization strips hidden scripts, foreign SVG/MathML payloads, invisible bidi/tag characters, and enforces strict character and frame ceilings before returning JSON.
+                  </p>
+                </article>
+              </div>
+            </div>
+          </div>
+
+          <span class="cal-leather-corner left" aria-hidden="true"></span>
+          <span class="cal-leather-corner right" aria-hidden="true"></span>
+        </div>
+      </div>
+    </section>
