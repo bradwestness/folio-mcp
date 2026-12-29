@@ -12,37 +12,66 @@
         <a href="https://github.com/bradwestness/folio-mcp">GitHub</a>
 @endslot
 @slot('content')
-    <section class="section">
+    <section class="desk-section">
       <div class="container">
-        <h2>Rust API Reference</h2>
-        <p class="section-lead">
-          Generated from the <code>folio_mcp</code> library crate with <code>cargo doc --no-deps --lib</code>.
-        </p>
-        <div class="grid">
-          <article class="card">
-            <h3><a href="folio_mcp/index.html">folio_mcp</a></h3>
-            <p>Library root containing all account discovery, protocol client, sanitization, and MCP server modules.</p>
-          </article>
-          <article class="card">
-            <h3><a href="folio_mcp/accounts/index.html">folio_mcp::accounts</a></h3>
-            <p>Unified cross-platform account discovery merging GNOME Online Accounts (<code>zbus</code>) and manual config + OS keyring entries.</p>
-          </article>
-          <article class="card">
-            <h3><a href="folio_mcp/mail/index.html">folio_mcp::mail</a></h3>
-            <p>Strictly read-only IMAP client (<code>EXAMINE</code> + <code>BODY.PEEK[]</code>, <code>XOAUTH2</code>/<code>LOGIN</code>, Gmail <code>X-GM-RAW</code>) and RFC 5322 MIME parser.</p>
-          </article>
-          <article class="card">
-            <h3><a href="folio_mcp/caldav/index.html">folio_mcp::caldav</a></h3>
-            <p>CalDAV discovery (<code>PROPFIND</code>), <code>calendar-query</code> <code>REPORT</code>, and pure-Rust iCalendar (<code>VEVENT</code> / <code>VTODO</code>) parser.</p>
-          </article>
-          <article class="card">
-            <h3><a href="folio_mcp/carddav/index.html">folio_mcp::carddav</a></h3>
-            <p>CardDAV addressbook discovery, RFC 6352 <code>PROPFIND</code> + <code>addressbook-multiget</code> fallback, and vCard 3.0/4.0 parser.</p>
-          </article>
-          <article class="card">
-            <h3><a href="folio_mcp/mcp/index.html">folio_mcp::mcp</a></h3>
-            <p>Stdio JSON-RPC 2.0 MCP server (<code>initialize</code>, <code>ping</code>, <code>tools/list</code>, <code>tools/call</code>) and all 11 read-only PIM tool schemas.</p>
-          </article>
+        <div class="ledger-cover">
+          <div class="ledger-pages">
+            <div class="ledger-header">
+              <h2>Rust API Reference</h2>
+              <p>Generated from the <code>folio_mcp</code> library crate with <code>cargo doc --no-deps --lib</code>.</p>
+            </div>
+            <div class="pillars-grid">
+              <article class="pillar-note">
+                <h3><a href="folio_mcp/index.html">folio_mcp</a></h3>
+                <p>Library root containing all OS discovery backends, open-protocol clients, sanitization, and MCP server transports.</p>
+              </article>
+              <article class="pillar-note">
+                <h3><a href="folio_mcp/accounts/index.html">folio_mcp::accounts</a></h3>
+                <p>Unified cross-platform account discovery merging GNOME Online Accounts (<code>zbus</code>), KDE Plasma, EDS, macOS native/Mail.app, Windows Classic Outlook, and manual config + OS keyring entries.</p>
+              </article>
+              <article class="pillar-note">
+                <h3><a href="folio_mcp/kde/index.html">folio_mcp::kde</a></h3>
+                <p>Pure-Rust Linux KDE Plasma discovery for <code>KAccounts</code> (<code>accounts.db</code> + <code>signond</code>) and <code>Akonadi</code> (<code>KConfig</code> + non-blocking <code>KWallet 6/5</code>).</p>
+              </article>
+              <article class="pillar-note">
+                <h3><a href="folio_mcp/eds/index.html">folio_mcp::eds</a></h3>
+                <p>Optional pure-Rust Linux Evolution Data Server (<code>zbus</code>) local cache reader for offline Calendar and Contacts queries.</p>
+              </article>
+              <article class="pillar-note">
+                <h3><a href="folio_mcp/macos/index.html">folio_mcp::macos</a></h3>
+                <p>Native macOS <code>EventKit</code> (Calendar &amp; Reminders) and <code>Contacts.framework</code> adapters plus the optional read-only Apple Mail.app (<code>Envelope Index</code> + <code>.emlx</code>) reader.</p>
+              </article>
+              <article class="pillar-note">
+                <h3><a href="folio_mcp/windows/index.html">folio_mcp::windows</a></h3>
+                <p>Optional read-only Windows Classic Outlook COM (<code>Outlook.Application</code> late-bound <code>IDispatch</code> on bounded STA workers) adapter for Mail, Calendar, Contacts, and Tasks.</p>
+              </article>
+              <article class="pillar-note">
+                <h3><a href="folio_mcp/mail/index.html">folio_mcp::mail</a></h3>
+                <p>Read-only-by-default IMAP client (<code>EXAMINE</code> + <code>BODY.PEEK[]</code>, <code>XOAUTH2</code>/<code>LOGIN</code>, Gmail <code>X-GM-RAW</code>), RFC 5322 MIME parser, and opt-in drafts, label-safe triage, and TLS SMTP send.</p>
+              </article>
+              <article class="pillar-note">
+                <h3><a href="folio_mcp/caldav/index.html">folio_mcp::caldav</a></h3>
+                <p>CalDAV discovery (<code>PROPFIND</code>), <code>calendar-query</code> <code>REPORT</code>, pure-Rust RFC 5545 recurrence expander (<code>RRULE</code>/<code>RDATE</code>/<code>EXDATE</code>/<code>RECURRENCE-ID</code>), and opt-in event writes.</p>
+              </article>
+              <article class="pillar-note">
+                <h3><a href="folio_mcp/carddav/index.html">folio_mcp::carddav</a></h3>
+                <p>CardDAV addressbook discovery, RFC 6352 <code>PROPFIND</code> + <code>addressbook-multiget</code> fallback, vCard 3.0/4.0 parser, and opt-in contact creation.</p>
+              </article>
+              <article class="pillar-note">
+                <h3><a href="folio_mcp/tasks/index.html">folio_mcp::tasks</a></h3>
+                <p>Unified Tasks client supporting Google Tasks REST and CalDAV <code>VTODO</code> collections with opt-in task creation and completion.</p>
+              </article>
+              <article class="pillar-note">
+                <h3><a href="folio_mcp/mcp/index.html">folio_mcp::mcp</a></h3>
+                <p>Stdio and localhost Streamable HTTP (<code>127.0.0.1</code>) JSON-RPC 2.0 MCP transports plus all 11 read-only and 8 opt-in write PIM tool schemas.</p>
+              </article>
+              <article class="pillar-note">
+                <h3><a href="folio_mcp/sanitize/index.html">folio_mcp::sanitize</a></h3>
+                <p><code>SecretString</code> token-blind redaction, HTML5-aware prompt-injection stripping, invisible Unicode removal, and output size ceilings.</p>
+              </article>
+            </div>
+          </div>
+          <span class="ledger-ribbon" aria-hidden="true"></span>
         </div>
       </div>
     </section>

@@ -6,6 +6,12 @@
 
 Installs the latest SHA-256-verified GitHub Release binary into user space (no `sudo`, Administrator rights, or Rust toolchain required). Re-running the same command detects an existing installation, updates it in place to the latest tagged release, or skips downloading if you are already up to date (pass `--force` / `-Force` to reinstall):
 
+**Homebrew (macOS & Linux):**
+
+```bash
+brew install bradwestness/tap/folio-mcp
+```
+
 **Linux & macOS:**
 
 ```bash
@@ -49,6 +55,8 @@ Discovered accounts (2):
 ```
 
 > **Note:** GNOME Online Accounts stores refresh tokens in your unlocked desktop keyring (`oo7-daemon` / `gnome-keyring`). After a cold reboot, log into your desktop session once to unlock the keyring; once unlocked, token refresh continues working even while your screen is locked.
+>
+> For instant offline Calendar & Contacts queries on Linux, you can also opt into the **Evolution Data Server** local cache reader via `--eds` or `[discovery] evolution_data_server = true`.
 
 ## Linux (KDE Plasma KAccounts & Akonadi — Zero Config)
 

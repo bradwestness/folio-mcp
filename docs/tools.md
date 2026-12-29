@@ -1,6 +1,6 @@
 # MCP Tool Reference
 
-`folio-mcp` exposes **11 strictly read-only MCP tools** over stdio JSON-RPC 2.0. Every tool advertises:
+`folio-mcp` exposes **11 read-only MCP tools by default** (plus **8 opt-in write tools**, disabled unless explicitly unlocked per scope) over stdio or localhost Streamable HTTP JSON-RPC 2.0. Every read-only tool advertises:
 
 ```json
 {
@@ -16,7 +16,7 @@ All tools accept either the stable account `id` (e.g. `account_1783295159_0`, `f
 ## Discovery
 
 ### `list_accounts`
-Lists all permitted accounts across GNOME Online Accounts and `config.toml`, along with enabled capabilities (`mail`, `calendar`, `contacts`, `tasks`). Never returns tokens or passwords.
+Lists all permitted accounts across GNOME Online Accounts, KDE Plasma (`KAccounts` & `Akonadi`), optional Evolution Data Server, macOS (`EventKit`/`Contacts`/Mail.app), optional Windows Classic Outlook COM, and `config.toml`, along with enabled capabilities (`mail`, `calendar`, `contacts`, `tasks`). Never returns tokens or passwords.
 
 - **Arguments:** none
 
