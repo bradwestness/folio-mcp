@@ -30,7 +30,7 @@
           <div class="ledger-pages">
             <div class="ledger-header">
               <h2>Cross-Platform Support &amp; Transport Setup</h2>
-              <p>Pure Rust with <code>rustls</code> (zero OpenSSL, zero Node, zero C desktop build deps), tested in CI across Linux, macOS, and Windows.</p>
+              <p>Pure Rust with <code>rustls</code> (zero OpenSSL, zero Node, zero C desktop build deps), installable via Homebrew (<code>brew install bradwestness/tap/folio-mcp</code>) or one-line Unix/PowerShell scripts, and tested in CI across Linux, macOS, and Windows.</p>
             </div>
 
             <div class="compare-table-wrap">
@@ -46,21 +46,21 @@
                 <tbody>
                   <tr>
                     <th scope="row">Linux</th>
-                    <td class="col-highlight">GNOME Online Accounts over D-Bus (<code>zbus</code>) + optional offline Evolution Data Server (<code>--eds</code>)</td>
+                    <td class="col-highlight">GNOME Online Accounts &amp; KDE Plasma (<code>KAccounts</code> + <code>signond</code>, <code>Akonadi</code> + <code>KWallet 6/5</code>) over pure-Rust D-Bus (<code>zbus</code>) + optional offline Evolution Data Server (<code>--eds</code>)</td>
                     <td>IMAP / SMTP / CalDAV / CardDAV + Secret Service (<code>oo7</code> / gnome-keyring)</td>
-                    <td>Ubuntu CI + live GOA &amp; EDS verified</td>
+                    <td>Ubuntu CI + peer-to-peer <code>zbus</code> KDE mocks, offline GOA/EDS &amp; binary E2E tests</td>
                   </tr>
                   <tr>
                     <th scope="row">macOS</th>
-                    <td class="col-highlight">Native <code>EventKit</code> (Calendar &amp; Reminders) + <code>Contacts.framework</code> + optional Mail.app (<code>--macos-mail-app</code>)</td>
+                    <td class="col-highlight">Native <code>EventKit</code> (Calendar &amp; Reminders) + <code>Contacts.framework</code> + optional read-only Apple Mail.app (<code>--macos-mail-app</code>)</td>
                     <td>IMAP / SMTP / CalDAV / CardDAV + native macOS Keychain</td>
-                    <td>macOS CI + native Keychain smoke test</td>
+                    <td>macOS CI + live <code>EventKit</code>/<code>Contacts</code> TCC probes &amp; native Keychain E2E</td>
                   </tr>
                   <tr>
                     <th scope="row">Windows</th>
-                    <td class="col-highlight">Universal open-protocol core (Classic Outlook COM adapter next on roadmap)</td>
+                    <td class="col-highlight">Optional read-only Classic Outlook COM adapter (<code>--windows-outlook</code>) for Mail, Calendar, Contacts &amp; Tasks</td>
                     <td>IMAP / SMTP / CalDAV / CardDAV + Windows Credential Manager</td>
-                    <td>Windows CI + native CredMan smoke test</td>
+                    <td>Windows CI + live Win32 COM <code>IDispatch</code> &amp; native CredMan E2E</td>
                   </tr>
                 </tbody>
               </table>

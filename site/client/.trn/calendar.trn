@@ -82,7 +82,7 @@
     (eff)
     (ret bytes)
     (body
-      (if (eq day 3) (then (ret "GOA D-Bus sync")))
+      (if (eq day 3) (then (ret "GOA & KDE D-Bus")))
       (if (eq day 7) (then (ret "IMAP EXAMINE")))
       (if (eq day 11) (then (ret "RFC 5545 RRULE")))
       (if (eq day 16) (then (ret "127.0.0.1 /mcp")))

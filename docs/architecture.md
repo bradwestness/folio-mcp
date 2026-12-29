@@ -13,12 +13,12 @@
 | `src/macos/` | Native macOS `EventKit` + `Contacts.framework` (`objc2`) and optional read-only Apple Mail.app (`Envelope Index` SQLite + `.emlx`) backends. |
 | `src/windows/` | Optional read-only Windows Classic Outlook COM (`Outlook.Application` late-bound `IDispatch` on bounded STA worker threads) adapter + cross-platform normalizers. |
 | `src/keyring_store.rs` | Thin cross-platform OS keyring wrapper (`keyring` crate with pure-Rust `async-secret-service` on Linux, `apple-native` Keychain on macOS, `windows-native` Credential Manager on Windows). |
-| `src/mail/` | `async-imap` + `tokio-rustls` + `webpki-roots` read-only IMAP client (`XOAUTH2` + `LOGIN`) and `mail-parser` RFC 5322/MIME extraction. |
-| `src/caldav/` | CalDAV `PROPFIND` discovery, `calendar-query` `REPORT`, and pure-Rust RFC 5545 `VEVENT`/`VTODO` parser. |
-| `src/carddav/` | CardDAV addressbook discovery, `addressbook-query` with RFC 6352 `PROPFIND` + `addressbook-multiget` fallback, and pure-Rust vCard 3.0/4.0 parser. |
-| `src/tasks/` | Unified Tasks client routing Google GOA accounts to the Google Tasks REST API and other accounts to CalDAV `VTODO`. |
-| `src/webdav.rs` | Shared `reqwest` (rustls) DAV transport and `quick-xml` `<multistatus>` parser. |
-| `src/sanitize.rs` | `SecretString` redaction wrapper, HTML-to-plain-text stripping, invisible-char removal, and bounded truncation. |
+| `src/mail/` | `async-imap` + `tokio-rustls` + `webpki-roots` read-only-by-default IMAP client (`XOAUTH2` + `LOGIN`), `mail-parser` RFC 5322/MIME extraction, and opt-in drafts, label-safe triage, and TLS SMTP send. |
+| `src/caldav/` | CalDAV discovery (`PROPFIND`), `calendar-query` `REPORT`, pure-Rust RFC 5545 `VEVENT`/`VTODO` parser + recurrence expander (`RRULE`/`RDATE`/`EXDATE`/`RECURRENCE-ID`), and opt-in event writes. |
+| `src/carddav/` | CardDAV addressbook discovery, `addressbook-query` with RFC 6352 `PROPFIND` + `addressbook-multiget` fallback, pure-Rust vCard 3.0/4.0 parser, and opt-in contact creation. |
+| `src/tasks/` | Unified Tasks client routing Google GOA/KDE accounts to the Google Tasks REST API and other accounts to CalDAV `VTODO`, with opt-in task creation and completion. |
+| `src/webdav/` | Shared `reqwest` (rustls) DAV transport, token-blind error redaction, and `quick-xml` `<multistatus>` parser. |
+| `src/sanitize/` | `SecretString` redaction wrapper, HTML5-aware plain-text stripping, invisible-char removal, and bounded truncation. |
 | `src/mcp/` | Stdio (`serve_io`) and localhost Streamable HTTP (`http.rs`, `http_config.rs`, `http_handler.rs`, `http_security.rs`) JSON-RPC 2.0 MCP transports plus the 11 read-only + 8 opt-in write tool schema/dispatch layer. |
 
 ## Why Pure-Rust Open Protocols?

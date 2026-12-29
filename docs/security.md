@@ -4,8 +4,8 @@ Connecting an AI agent to personal email and calendars carries real risk—both 
 
 ## 1. Token-Blind Architecture
 
-- OAuth2 access tokens and keyring passwords are wrapped in `SecretString` (`src/sanitize.rs`), whose `Debug` impl prints `SecretString([REDACTED])` and which intentionally does **not** implement `Serialize`.
-- Tokens are fetched on demand from `org.gnome.OnlineAccounts` (D-Bus) or the native OS keyring only at the moment a protocol client opens a connection, never written to disk by `folio-mcp`, and never returned in MCP tool outputs.
+- OAuth2 access tokens and keyring passwords are wrapped in `SecretString` (`src/sanitize/`), whose `Debug` impl prints `SecretString([REDACTED])` and which intentionally does **not** implement `Serialize`.
+- Tokens and secrets are fetched on demand from `org.gnome.OnlineAccounts` (D-Bus), KDE `signond` / non-blocking `KWallet 6/5`, or the native OS keyring only at the moment a protocol client opens a connection, never written to disk by `folio-mcp`, and never returned in MCP tool outputs. Native local readers (EDS, macOS `EventKit`/`Contacts`/Mail.app, Windows Classic Outlook COM) stay strictly read-only and never expose underlying account credentials.
 - All diagnostic logging goes strictly to `stderr`; `stdout` carries only MCP JSON-RPC 2.0 frames.
 
 ## 2. Strictly Read-Only by Default
