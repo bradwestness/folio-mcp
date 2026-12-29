@@ -1,0 +1,103 @@
+    <!-- OPEN HARDCOVER LEDGER: Cross-Platform Support & Stdio / Streamable HTTP Config -->
+    <section id="platforms" class="desk-section">
+      <div class="container">
+        <!-- Small leather-bound pocket book peeking at left -->
+        <svg class="desk-prop prop-book-ledger" viewBox="0 0 180 220" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect x="10" y="10" width="150" height="196" rx="8" fill="#2c4a3e" stroke="#162921" stroke-width="3"/>
+          <rect x="12" y="12" width="16" height="192" rx="4" fill="#1e352c"/>
+          <rect x="152" y="18" width="6" height="180" rx="1" fill="#f1e6cf"/>
+          <rect x="134" y="10" width="8" height="196" fill="#111827" opacity="0.72"/>
+          <rect x="42" y="42" width="80" height="44" rx="2" fill="#f3ead8" stroke="#c8b796" stroke-width="1"/>
+          <line x1="52" y1="58" x2="112" y2="58" stroke="#8a7962" stroke-width="1.5"/>
+          <line x1="52" y1="70" x2="100" y2="70" stroke="#8a7962" stroke-width="1.5"/>
+        </svg>
+
+        <!-- Click Ballpoint Pen resting near ledger bottom-right -->
+        <svg class="desk-prop prop-ballpoint" viewBox="0 0 250 32" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <!-- Click plunger -->
+          <rect x="234" y="11" width="12" height="10" rx="3" fill="#cbd5e1" stroke="#64748b" stroke-width="1"/>
+          <!-- Barrel -->
+          <rect x="34" y="8" width="202" height="16" rx="6" fill="#8f2d24" stroke="#541712" stroke-width="1.4"/>
+          <rect x="42" y="11" width="184" height="3" rx="1.5" fill="#ffffff" opacity="0.22"/>
+          <!-- Metal clip -->
+          <rect x="172" y="13" width="54" height="4" rx="2" fill="#e2e8f0" stroke="#64748b" stroke-width="0.8"/>
+          <!-- Chrome nose cone & ball tip -->
+          <polygon points="8,16 34,9 34,23" fill="#dbe3ec" stroke="#64748b" stroke-width="1"/>
+          <circle cx="7" cy="16" r="2.2" fill="#334155"/>
+        </svg>
+
+        <div class="ledger-cover">
+          <div class="ledger-pages">
+            <div class="ledger-header">
+              <h2>Cross-Platform Support &amp; Transport Setup</h2>
+              <p>Pure Rust with <code>rustls</code> (zero OpenSSL, zero Node, zero C desktop build deps), tested in CI across Linux, macOS, and Windows.</p>
+            </div>
+
+            <div class="compare-table-wrap">
+              <table class="compare-table">
+                <thead>
+                  <tr>
+                    <th>Platform</th>
+                    <th class="col-highlight">Native Auto-Discovery</th>
+                    <th>Manual Accounts + Keyring</th>
+                    <th>CI Verified</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Linux</th>
+                    <td class="col-highlight">GNOME Online Accounts over D-Bus (<code>zbus</code>) + optional offline Evolution Data Server (<code>--eds</code>)</td>
+                    <td>IMAP / SMTP / CalDAV / CardDAV + Secret Service (<code>oo7</code> / gnome-keyring)</td>
+                    <td>Ubuntu CI + live GOA &amp; EDS verified</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">macOS</th>
+                    <td class="col-highlight">Native <code>EventKit</code> (Calendar &amp; Reminders) + <code>Contacts.framework</code> + optional Mail.app (<code>--macos-mail-app</code>)</td>
+                    <td>IMAP / SMTP / CalDAV / CardDAV + native macOS Keychain</td>
+                    <td>macOS CI + native Keychain smoke test</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Windows</th>
+                    <td class="col-highlight">Universal open-protocol core (Classic Outlook COM adapter next on roadmap)</td>
+                    <td>IMAP / SMTP / CalDAV / CardDAV + Windows Credential Manager</td>
+                    <td>Windows CI + native CredMan smoke test</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Interactive Stdio vs Streamable HTTP Config Tabs -->
+            <div class="config-tabs-bar">
+              <div class="config-tabs" role="tablist" aria-label="MCP transport configuration examples">
+                <button class="config-tab is-active" type="button" role="tab" aria-selected="true" data-tab="stdio">Stdio (Default)</button>
+                <button class="config-tab" type="button" role="tab" aria-selected="false" data-tab="http">Streamable HTTP (127.0.0.1)</button>
+              </div>
+              <button id="copy-active-config" class="copy-btn" type="button">Copy Snippet</button>
+            </div>
+
+            <div id="panel-stdio" class="config-panel is-active" role="tabpanel">
+              <pre class="code-block"><code id="code-stdio"><span class="tok-cm">// Add to ~/.gemini/config/mcp_config.json, Claude, Codex, or OpenCode</span>
+{
+  <span class="tok-str">"mcpServers"</span>: {
+    <span class="tok-str">"folio"</span>: {
+      <span class="tok-str">"command"</span>: <span class="tok-str">"folio-mcp"</span>,
+      <span class="tok-str">"args"</span>: [<span class="tok-str">"serve"</span>]
+    }
+  }
+}</code></pre>
+            </div>
+
+            <div id="panel-http" class="config-panel" role="tabpanel">
+              <pre class="code-block"><code id="code-http"><span class="tok-cm"># Start loopback Streamable HTTP MCP with bearer auth (for Redstart / tailscale serve)</span>
+<span class="tok-kw">export</span> FOLIO_MCP_HTTP_TOKEN=<span class="tok-str">"$(openssl rand -hex 32)"</span>
+folio-mcp serve --http 127.0.0.1:8787
+
+<span class="tok-cm"># Health probe &amp; MCP endpoint:</span>
+<span class="tok-cm">#   GET  http://127.0.0.1:8787/healthz</span>
+<span class="tok-cm">#   POST http://127.0.0.1:8787/mcp  (Authorization: Bearer $FOLIO_MCP_HTTP_TOKEN)</span></code></pre>
+            </div>
+          </div>
+          <span class="ledger-ribbon" aria-hidden="true"></span>
+        </div>
+      </div>
+    </section>

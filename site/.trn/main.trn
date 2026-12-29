@@ -1,0 +1,88 @@
+; Pure-Terrane Slipform + Tarmac static site builder for `folio-mcp.westness.cc` (`folio_site/main`).
+(module folio_site/main
+  (use std/alloc/str_buf as sb)
+  (use std/fs/file as fs)
+  (use std/text/str as tstr)
+  (use ext/browser/bridge as br)
+  (use folio_site/views/index as v_index)
+  (use folio_site/views/api_redirect as v_api)
+  (use folio_site/views/sitemap as v_sitemap)
+
+  (fn join_path
+    (params (ref a bytes) (ref b bytes))
+    (eff alloc)
+    (ret bytes)
+    (body
+      (if (eq (len a) 0) (then (ret b)))
+      (let out (call sb::str_buf_new 128))
+      (do (call sb::str_buf_push_bytes out a))
+      (if (not (call tstr::ends_with a "/"))
+        (then (do (call sb::str_buf_push_u8 out 47))))
+      (do (call sb::str_buf_push_bytes out b))
+      (ret (call sb::str_buf_finish out))))
+
+  (fn mkdir_parents
+    (params (ref path bytes))
+    (eff alloc fs)
+    (ret unit)
+    (body
+      (let n (len path))
+      (let_mut i 1)
+      (while (inv (and (ge i 1) (le i (add n 1)))) (decreases (sub (add n 1) i)) (lt i n)
+        (if (eq (load_u8 path i) 47)
+          (then (let _m (host fs.mkdir (subslice_bytes path 0 i)))))
+        (set i (add i 1)))
+      (ret unit)))
+
+  (fn write_file_checked
+    (params (ref out_dir bytes) (ref rel_path bytes) (ref data bytes))
+    (eff alloc fs)
+    (ret bool)
+    (body
+      (let dst (call join_path out_dir rel_path))
+      (do (call mkdir_parents dst))
+      (ret (call fs::write_bytes dst data))))
+
+  (fn copy_static_checked
+    (params (ref src_dir bytes) (ref out_dir bytes) (ref rel_path bytes))
+    (eff alloc fs)
+    (ret bool)
+    (body
+      (let src (call join_path src_dir rel_path))
+      (let dst (call join_path out_dir rel_path))
+      (do (call mkdir_parents dst))
+      (ret (call fs::copy_file src dst))))
+
+  (fn main
+    (params (ref args bytes))
+    (eff alloc io fs)
+    (ens (or (eq result 0) (eq result 1)))
+    (ret i64)
+    (body
+      (let from_root (call fs::exists "site/styles.css"))
+      (let src_dir (select from_root "site" ""))
+      (let default_out (select from_root "site/dist" "dist"))
+      (let raw_out (call tstr::trim args))
+      (let out_dir (select (gt (len raw_out) 0) raw_out default_out))
+      (let _mk_root (host fs.mkdir out_dir))
+      (if (not (call write_file_checked out_dir "index.html" (call v_index::render)))
+        (then (ret 1)))
+      (if (not (call write_file_checked out_dir "api/index.html" (call v_api::render)))
+        (then (ret 1)))
+      (if (not (call write_file_checked out_dir "sitemap.xml" (call v_sitemap::render)))
+        (then (ret 1)))
+      (if (not (call write_file_checked out_dir "wasm/terrane.boot.mjs" (call br::boot_module_js)))
+        (then (ret 1)))
+      (if (not (call copy_static_checked src_dir out_dir "styles.css"))
+        (then (ret 1)))
+      (if (not (call copy_static_checked src_dir out_dir "robots.txt"))
+        (then (ret 1)))
+      (if (not (call copy_static_checked src_dir out_dir "og-image.png"))
+        (then (ret 1)))
+      (let msg (call sb::str_buf_new 128))
+      (do (call sb::str_buf_push_bytes msg "Slipform folio-mcp site build ok -> "))
+      (do (call sb::str_buf_push_bytes msg out_dir))
+      (do (call sb::str_buf_push_u8 msg 10))
+      (do (host io.write_bytes (call sb::str_buf_finish msg)))
+      (ret 0)))
+)

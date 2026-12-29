@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  @theme('theme', '#9a6c45', '#2a1c14')
+  @yield('head_meta')
+  <link rel="icon" href="@yield('asset_prefix')assets/icon.png" type="image/png" />
+  @yield('head_links')
+  <link rel="stylesheet" href="@yield('asset_prefix')styles.css" />
+  @yield('head_extra')
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="@yield('home_href', './')">
+        <img src="@yield('asset_prefix')assets/icon.png" alt="folio-mcp" width="28" height="28" />
+        <span>folio-mcp</span>
+      </a>
+      <nav class="nav">
+        @yield('nav_items')
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    @yield('content')
+  </main>
+
+  <footer class="footer">
+    @yield('footer')
+  </footer>
+  @yield('scripts')
+</body>
+</html>
